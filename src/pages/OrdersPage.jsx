@@ -1,51 +1,70 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Link, useNavigate } from "react-router"
+import { useNavigate } from "react-router"
 import { useSchedule } from "../context/ScheduleContext"
+import { getLatestPlan, groupByMachine, isHelperRunning, runPlanner } from "../api/plannerApi"
 import { downloadPlanningWorkbook } from "../utils/excelExport"
-import { SAMPLE_TODAY } from "../utils/scheduleHelpers"
-import StatusTag from "../components/StatusTag"
+import {
+  SAMPLE_TODAY,
+  SAMPLE_YEAR,
+  formatDate,
+  shortDateToIso,
+  todayIso,
+} from "../utils/scheduleHelpers"
+import { outsourcePrinters, printMachines } from "../data/machines"
+import OrdersBlock from "../components/OrdersBlock"
+import PlannerBlock from "../components/PlannerBlock"
 import "./OrdersPage.css"
 import "./OrdersTools.css"
+import "./PlannerBlocks.css"
 
 const PAGE_SIZES = [25, 50, 100]
 const SAMPLE_COUNT = 5000
 
-// The text the search looks in, for one order
-function searchTextOf(order) {
+// The order of the machine blocks: our printing machines first, then the outside printers
+function machineRank(machine) {
+  const inside = printMachines.indexOf(machine)
+  if (inside >= 0) return inside
+  const outside = outsourcePrinters.indexOf(machine)
+  if (outside >= 0) return 100 + outside
+  return 1000
+}
+
+// The text the search looks in, for one job of the planner
+function plannerTextOf(job) {
   return [
-    order.soNumber,
-    `so ${order.soNumber}`,
-    order.reference,
-    order.customer,
-    order.type,
-    order.requested,
-    order.recommended,
-    order.status,
+    job.so,
+    `so ${job.so}`,
+    job.reference,
+    job.customer,
+    job.order_type,
+    job.material,
+    job.plan_date ? formatDate(job.plan_date) : "",
+    job.status,
+    job.shift,
+    job.machine,
   ]
     .join(" ")
     .toLowerCase()
 }
 
-function TrashIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M3 6h18" />
-      <path d="M8 6V4h8v2" />
-      <path d="M6 6l1 14h10l1-14" />
-      <path d="M10 10v6" />
-      <path d="M14 10v6" />
-    </svg>
-  )
+// "CUSTOMER URGENT" or "uncoded" written nicely
+function titleCase(text) {
+  return String(text ?? "")
+    .toLowerCase()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+// "2026-11-26T12:42:11" becomes "26 Nov 2026, 12:42"
+function formatMade(text) {
+  const date = new Date(text)
+  if (Number.isNaN(date.getTime())) return text ?? ""
+  return date.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
 }
 
 function OrdersPage() {
@@ -56,10 +75,19 @@ function OrdersPage() {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState("")
 
+  // The planner helper
+  const [plan, setPlan] = useState(null) // the last answer of the helper
+  const [planRunning, setPlanRunning] = useState(false)
+  const [planSeconds, setPlanSeconds] = useState(0)
+  const [planError, setPlanError] = useState("")
+  const [helperUp, setHelperUp] = useState(null) // null = checking, true = running, false = not running
+  const [lastMaterial, setLastMaterial] = useState("uncoded")
+  const [startDate, setStartDate] = useState(todayIso())
+
   // Search, pages and selection
   const [query, setQuery] = useState("")
-  const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(50)
+  const [pages, setPages] = useState({}) // the page number of each machine block
   const [selectMode, setSelectMode] = useState(false) // true after the planner presses "Select"
   const [selected, setSelected] = useState(() => new Set())
 
@@ -68,42 +96,148 @@ function OrdersPage() {
   const [notice, setNotice] = useState(null)
 
   const dialogRef = useRef(null)
-  const headerCheckRef = useRef(null)
 
-  // The search texts are rebuilt only when the orders change
-  const searchTexts = useMemo(() => orders.map(searchTextOf), [orders])
+  // ---- The planner helper ----
 
-  // The orders that match the search. Every word typed must be found.
-  const matches = useMemo(() => {
-    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-    if (terms.length === 0) return orders
-    return orders.filter((order, index) => terms.every((term) => searchTexts[index].includes(term)))
-  }, [orders, searchTexts, query])
+  // When the page opens: is the helper running? If yes, load the last plan.
+  useEffect(() => {
+    let cancelled = false
 
-  // The rows of the page being shown
-  const totalPages = Math.max(1, Math.ceil(matches.length / pageSize))
-  const currentPage = Math.min(page, totalPages)
-  const firstIndex = (currentPage - 1) * pageSize
-  const pageRows = matches.slice(firstIndex, firstIndex + pageSize)
-  const firstShown = matches.length === 0 ? 0 : firstIndex + 1
-  const lastShown = firstIndex + pageRows.length
+    async function load() {
+      const running = await isHelperRunning()
+      if (cancelled) return
+      setHelperUp(running)
+      if (!running) return
 
-  // Selection facts
-  const allPageSelected = pageRows.length > 0 && pageRows.every((order) => selected.has(order.soNumber))
-  const somePageSelected = pageRows.some((order) => selected.has(order.soNumber))
-  const allMatchingSelected = matches.length > 0 && matches.every((order) => selected.has(order.soNumber))
+      const latest = await getLatestPlan()
+      if (cancelled || !latest) return
+      setPlan(latest)
+      if (latest.meta?.last_material) setLastMaterial(latest.meta.last_material)
+    }
 
-  // The three cards are counted from all orders
-  const totalOrders = orders.length
-  const confirmedOrders = orders.filter((order) => order.status === "Met").length
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // While the planner runs, count the seconds
+  useEffect(() => {
+    if (!planRunning) return
+    const timer = setInterval(() => setPlanSeconds((seconds) => seconds + 1), 1000)
+    return () => clearInterval(timer)
+  }, [planRunning])
+
+  async function runPlan() {
+    if (planRunning) return
+    setPlanError("")
+    setPlanSeconds(0)
+    setPlanRunning(true)
+
+    try {
+      const data = await runPlanner({ lastMaterial, startDate })
+      setPlan(data)
+      setHelperUp(true)
+      setPages({})
+    } catch (error) {
+      setPlanError(error.message)
+      setHelperUp(await isHelperRunning())
+    } finally {
+      setPlanRunning(false)
+    }
+  }
+
+  // The machines that have a real plan. Their sample orders are hidden while the plan exists.
+  const plannedMachines = useMemo(
+    () => new Set((plan?.jobs ?? []).map((job) => job.machine)),
+    [plan]
+  )
+
+  // ---- The sample orders, grouped by machine ----
+
+  // One entry for each order that is shown (the machine is the machine of its printing step)
+  const entries = useMemo(() => {
+    const list = []
+
+    orders.forEach((order) => {
+      const printing = details[order.soNumber]?.steps.find((step) => step.type === "printing")
+      const machine = printing ? printing.machine : "No machine"
+      if (plannedMachines.has(machine)) return
+
+      list.push({
+        order,
+        machine,
+        sortKey: shortDateToIso(order.recommended, SAMPLE_YEAR),
+        text: [
+          order.soNumber,
+          `so ${order.soNumber}`,
+          order.reference,
+          order.customer,
+          order.type,
+          order.requested,
+          order.recommended,
+          order.status,
+          machine,
+        ]
+          .join(" ")
+          .toLowerCase(),
+      })
+    })
+
+    return list
+  }, [orders, details, plannedMachines])
+
+  // Every word typed in the search must be found
+  const terms = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query])
+
+  const matches = useMemo(
+    () => entries.filter((entry) => terms.every((term) => entry.text.includes(term))),
+    [entries, terms]
+  )
+
+  // One block for each machine. Inside a block: by delivery date, then by SO number.
+  const blocks = useMemo(() => {
+    const byMachine = new Map()
+    matches.forEach((entry) => {
+      if (!byMachine.has(entry.machine)) byMachine.set(entry.machine, [])
+      byMachine.get(entry.machine).push(entry)
+    })
+
+    return [...byMachine.entries()]
+      .sort((a, b) => machineRank(a[0]) - machineRank(b[0]) || a[0].localeCompare(b[0]))
+      .map(([machine, list]) => ({
+        machine,
+        orders: list
+          .sort((a, b) => a.sortKey.localeCompare(b.sortKey) || a.order.soNumber - b.order.soNumber)
+          .map((entry) => entry.order),
+      }))
+  }, [matches])
+
+  // ---- The jobs of the planner, grouped by machine ----
+
+  const plannerJobs = useMemo(() => {
+    const jobs = plan?.jobs ?? []
+    if (terms.length === 0) return jobs
+    return jobs.filter((job) => {
+      const text = plannerTextOf(job)
+      return terms.every((term) => text.includes(term))
+    })
+  }, [plan, terms])
+
+  const plannerGroups = useMemo(() => groupByMachine(plannerJobs), [plannerJobs])
+
+  // ---- Numbers ----
+
+  const allJobsCount = entries.length + (plan?.jobs?.length ?? 0)
+  const shownJobsCount = matches.length + plannerJobs.length
+
+  // The three cards count the sample orders (not the jobs of the planner)
+  const totalOrders = entries.length
+  const confirmedOrders = entries.filter((entry) => entry.order.status === "Met").length
   const notConfirmedOrders = totalOrders - confirmedOrders
 
-  // The header checkbox shows a dash when only some rows of the page are selected
-  useEffect(() => {
-    if (headerCheckRef.current) {
-      headerCheckRef.current.indeterminate = somePageSelected && !allPageSelected
-    }
-  }, [somePageSelected, allPageSelected, selectMode])
+  const allMatchingSelected =
+    matches.length > 0 && matches.every((entry) => selected.has(entry.order.soNumber))
 
   // Opens or closes the "Are you sure?" window
   useEffect(() => {
@@ -124,12 +258,20 @@ function OrdersPage() {
 
   function changeQuery(value) {
     setQuery(value)
-    setPage(1)
+    setPages({})
   }
 
   function changePageSize(value) {
     setPageSize(Number(value))
-    setPage(1)
+    setPages({})
+  }
+
+  function pageOf(key) {
+    return pages[key] ?? 1
+  }
+
+  function setPageOf(key, value) {
+    setPages((current) => ({ ...current, [key]: value }))
   }
 
   // ---- Selecting ----
@@ -152,11 +294,12 @@ function OrdersPage() {
     })
   }
 
-  function togglePage() {
+  // Ticks (or unticks) all the rows of one page of one block
+  function togglePage(rows, allSelected) {
     setSelected((current) => {
       const next = new Set(current)
-      pageRows.forEach((order) => {
-        if (allPageSelected) next.delete(order.soNumber)
+      rows.forEach((order) => {
+        if (allSelected) next.delete(order.soNumber)
         else next.add(order.soNumber)
       })
       return next
@@ -164,7 +307,7 @@ function OrdersPage() {
   }
 
   function selectAllMatching() {
-    setSelected(new Set(matches.map((order) => order.soNumber)))
+    setSelected(new Set(matches.map((entry) => entry.order.soNumber)))
   }
 
   function clearSelection() {
@@ -219,7 +362,7 @@ function OrdersPage() {
   function loadTestOrders() {
     loadSample(SAMPLE_COUNT)
     setQuery("")
-    setPage(1)
+    setPages({})
     setSelected(new Set())
     setNotice({ text: `Loaded ${SAMPLE_COUNT.toLocaleString()} sample orders for testing.` })
   }
@@ -227,7 +370,7 @@ function OrdersPage() {
   function backToSmallSample() {
     resetSample()
     setQuery("")
-    setPage(1)
+    setPages({})
     setSelected(new Set())
     setNotice({ text: "Back to the 6 sample orders." })
   }
@@ -251,6 +394,13 @@ function OrdersPage() {
       setExporting(false)
     }
   }
+
+  // ---- What the planner card shows ----
+
+  const meta = plan?.meta ?? {}
+  const warnings = plan?.warnings ?? []
+  const planDays = plan?.days ?? []
+  const proven = Boolean(meta.search_finished)
 
   return (
     <div className="page">
@@ -291,6 +441,132 @@ function OrdersPage() {
         </div>
       )}
 
+      <section className="card planner-card">
+        <div className="planner-head">
+          <div>
+            <h2>Planner</h2>
+            <p className="planner-help">Makes the print plan with the planner helper on this laptop.</p>
+          </div>
+          <div className="planner-controls">
+            <label className="planner-field">
+              <span>Last material on the 7-K</span>
+              <select value={lastMaterial} onChange={(event) => setLastMaterial(event.target.value)}>
+                <option value="uncoded">Uncoded</option>
+                <option value="coded">Coded</option>
+              </select>
+            </label>
+            <label className="planner-field">
+              <span>Start date</span>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(event) => setStartDate(event.target.value)}
+              />
+            </label>
+            <button className="btn-primary" type="button" onClick={runPlan} disabled={planRunning}>
+              {planRunning ? "Planning..." : "Run planner"}
+            </button>
+          </div>
+        </div>
+
+        <p className="helper-line">
+          <span
+            className={
+              helperUp === true
+                ? "helper-dot helper-dot-up"
+                : helperUp === false
+                  ? "helper-dot helper-dot-down"
+                  : "helper-dot"
+            }
+          />
+          {helperUp === null && "Checking the planner helper..."}
+          {helperUp === true && "The planner helper is running."}
+          {helperUp === false && "The planner helper is not running. Start it with: py planner_api.py"}
+        </p>
+
+        {planRunning && (
+          <div className="planner-running" role="status">
+            Planning... please wait ({planSeconds} s). This can take up to a minute.
+          </div>
+        )}
+
+        {planError && (
+          <div className="problems" role="alert">
+            {planError}
+          </div>
+        )}
+
+        {!plan && !planRunning && !planError && (
+          <p className="planner-empty">There is no plan yet. Press Run planner.</p>
+        )}
+
+        {plan && (
+          <div className="planner-result">
+            <div className="planner-status">
+              <span className={proven ? "planner-badge planner-badge-proven" : "planner-badge planner-badge-partial"}>
+                {proven ? "Proven best" : "Best found so far"}
+              </span>
+              <span>{meta.label}</span>
+            </div>
+
+            <p className="planner-made">
+              Made {formatMade(meta.generated_at)}. Start date{" "}
+              {meta.start_date ? formatDate(meta.start_date) : ""}. Last material on the 7-K:{" "}
+              {titleCase(meta.last_material)}.
+            </p>
+
+            <div className="planner-facts">
+              <div className="planner-fact">
+                <span>Jobs planned</span>
+                <b>{Number(meta.jobs_planned ?? 0).toLocaleString()}</b>
+              </div>
+              <div className="planner-fact">
+                <span>Waiting</span>
+                <b>{Number(meta.jobs_waiting ?? 0).toLocaleString()}</b>
+              </div>
+              <div className="planner-fact">
+                <span>Need a decision</span>
+                <b>{Number(meta.jobs_need_decision ?? 0).toLocaleString()}</b>
+              </div>
+              <div className="planner-fact">
+                <span>Clicks planned (per day: {Number(meta.capacity_per_day ?? 0).toLocaleString()})</span>
+                <b>{Number(meta.total_clicks_planned ?? 0).toLocaleString()}</b>
+              </div>
+              <div className="planner-fact">
+                <span>Blanket changes</span>
+                <b>{Number(meta.blanket_changes ?? 0).toLocaleString()}</b>
+              </div>
+            </div>
+
+            {warnings.map((warning) => (
+              <p className="planner-warning" key={warning} role="alert">
+                {warning}
+              </p>
+            ))}
+
+            {planDays.length > 0 && (
+              <div className="planner-days">
+                {planDays.slice(0, 14).map((day) => (
+                  <div className="planner-day" key={day.date}>
+                    <b>{formatDate(day.date)}</b>
+                    <span>{Number(day.jobs).toLocaleString()} jobs</span>
+                    <span>{Number(day.clicks_planned).toLocaleString()} clicks</span>
+                    <span className="planner-day-unused">
+                      {Number(day.clicks_unused).toLocaleString()} unused
+                    </span>
+                  </div>
+                ))}
+                {planDays.length > 14 && (
+                  <div className="planner-day">
+                    <span>and {planDays.length - 14} more days</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
       <div className="summary-cards">
         <div className="card summary-card">
           <span className="summary-label">No of Orders</span>
@@ -327,10 +603,20 @@ function OrdersPage() {
           )}
         </div>
         <span className="orders-count">
-          {matches.length === orders.length
-            ? `${orders.length.toLocaleString()} orders`
-            : `${matches.length.toLocaleString()} of ${orders.length.toLocaleString()} orders match`}
+          {shownJobsCount === allJobsCount
+            ? `${allJobsCount.toLocaleString()} orders`
+            : `${shownJobsCount.toLocaleString()} of ${allJobsCount.toLocaleString()} orders match`}
         </span>
+        <label className="pagination-size">
+          <span>Rows per page</span>
+          <select value={pageSize} onChange={(event) => changePageSize(event.target.value)}>
+            {PAGE_SIZES.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           className={selectMode ? "btn-secondary select-toggle select-toggle-on" : "btn-secondary select-toggle"}
@@ -352,12 +638,12 @@ function OrdersPage() {
               </>
             )}
           </span>
-          {allPageSelected && matches.length > pageRows.length && !allMatchingSelected && (
+          {selected.size > 0 && !allMatchingSelected && (
             <button type="button" className="link-button" onClick={selectAllMatching}>
               Select all {matches.length.toLocaleString()} orders that match
             </button>
           )}
-          {allMatchingSelected && matches.length > pageRows.length && (
+          {allMatchingSelected && matches.length > 1 && (
             <span>All {matches.length.toLocaleString()} matching orders are selected.</span>
           )}
           <span className="bulk-actions">
@@ -381,175 +667,42 @@ function OrdersPage() {
         </div>
       )}
 
-      <div className="card table-card orders-table-card">
-        <table className="orders-table">
-          <colgroup>
-            {selectMode && <col className="col-check" />}
-            <col className="col-order" />
-            <col className="col-reference" />
-            <col />
-            <col className="col-type" />
-            <col className="col-requested" />
-            <col className="col-recommended" />
-            <col className="col-chance" />
-            <col className="col-status" />
-            <col className="col-delete" />
-          </colgroup>
-          <thead>
-            <tr>
-              {selectMode && (
-                <th className="check-cell">
-                  <input
-                    type="checkbox"
-                    ref={headerCheckRef}
-                    checked={allPageSelected}
-                    onChange={togglePage}
-                    aria-label="Select all orders on this page"
-                  />
-                </th>
-              )}
-              <th>Order</th>
-              <th>Reference</th>
-              <th>Customer</th>
-              <th>Type</th>
-              <th>Requested</th>
-              <th>Recommended</th>
-              <th>Chance of meeting it</th>
-              <th>Status</th>
-              <th className="delete-cell">
-                <span className="visually-hidden">Delete</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {pageRows.length === 0 && (
-              <tr>
-                <td colSpan={selectMode ? 10 : 9} className="empty-cell">
-                  {orders.length === 0
-                    ? "There are no orders. You can load test orders below."
-                    : "No orders match your search."}
-                </td>
-              </tr>
-            )}
+      {plannerGroups.map((group) => (
+        <PlannerBlock
+          key={group.machine}
+          machine={group.machine}
+          jobs={group.jobs}
+          days={planDays}
+          page={pageOf(`planner:${group.machine}`)}
+          pageSize={pageSize}
+          onPageChange={(value) => setPageOf(`planner:${group.machine}`, value)}
+        />
+      ))}
 
-            {pageRows.map((order) => (
-              <tr
-                key={order.soNumber}
-                className={selected.has(order.soNumber) ? "row-selected" : ""}
-                onClick={() => clickRow(order.soNumber)}
-              >
-                {selectMode && (
-                  <td className="check-cell" onClick={(event) => event.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={selected.has(order.soNumber)}
-                      onChange={() => toggleOne(order.soNumber)}
-                      aria-label={`Select SO ${order.soNumber}`}
-                    />
-                  </td>
-                )}
-                <td>
-                  <Link
-                    to={`/orders/${order.soNumber}`}
-                    className="so-link"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    SO {order.soNumber}
-                  </Link>
-                </td>
-                <td className="reference-cell">{order.reference}</td>
-                <td>{order.customer}</td>
-                <td>{order.type}</td>
-                <td className="date-cell">{order.requested}</td>
-                <td className="date-cell recommended">{order.recommended}</td>
-                <td>
-                  {order.chance === null ? (
-                    <span style={{ color: "#4b5563" }}>Not calculated yet</span>
-                  ) : (
-                    <div className="chance">
-                      <b>{order.chance}%</b>
-                      <div className="chance-bar">
-                        <div
-                          className="chance-bar-fill"
-                          style={{ width: `${order.chance}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </td>
-                <td>
-                  <StatusTag status={order.status} />
-                </td>
-                <td className="delete-cell" onClick={(event) => event.stopPropagation()}>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={`Delete SO ${order.soNumber}`}
-                    title="Delete this order"
-                    onClick={() => askDelete([order.soNumber])}
-                  >
-                    <TrashIcon />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {blocks.map((block) => (
+        <OrdersBlock
+          key={block.machine}
+          machine={block.machine}
+          orders={block.orders}
+          page={pageOf(block.machine)}
+          pageSize={pageSize}
+          onPageChange={(value) => setPageOf(block.machine, value)}
+          selectMode={selectMode}
+          selected={selected}
+          onToggleOne={toggleOne}
+          onTogglePage={togglePage}
+          onRowClick={clickRow}
+          onAskDelete={askDelete}
+        />
+      ))}
 
-      <div className="pagination">
-        <span>
-          Showing {firstShown.toLocaleString()} to {lastShown.toLocaleString()} of{" "}
-          {matches.length.toLocaleString()} orders
-        </span>
-        <span className="pagination-controls">
-          <label className="pagination-size">
-            <span>Rows per page</span>
-            <select value={pageSize} onChange={(event) => changePageSize(event.target.value)}>
-              {PAGE_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setPage(1)}
-            disabled={currentPage === 1}
-          >
-            First
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setPage(currentPage - 1)}
-            disabled={currentPage === 1}
-          >
-            Previous
-          </button>
-          <span>
-            Page {currentPage.toLocaleString()} of {totalPages.toLocaleString()}
-          </span>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setPage(currentPage + 1)}
-            disabled={currentPage === totalPages}
-          >
-            Next
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setPage(totalPages)}
-            disabled={currentPage === totalPages}
-          >
-            Last
-          </button>
-        </span>
-      </div>
+      {plannerGroups.length === 0 && blocks.length === 0 && (
+        <p className="empty-message">
+          {allJobsCount === 0
+            ? "There are no orders. You can load test orders below."
+            : "No orders match your search."}
+        </p>
+      )}
 
       <div className="test-data">
         <span>Test data:</span>

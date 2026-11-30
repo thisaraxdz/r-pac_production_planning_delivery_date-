@@ -1,8 +1,8 @@
 {
   "meta": {
     "machine": "7-K",
-    "generated_at": "2026-11-26T16:06:51",
-    "start_date": "2026-11-26",
+    "generated_at": "2026-11-30T10:28:40",
+    "start_date": "2026-11-30",
     "last_material": "uncoded",
     "capacity_per_day": 80000,
     "total_clicks_planned": 80486,
@@ -20,21 +20,21 @@
   "days": [
     {
       "day": 1,
-      "date": "2026-11-26",
+      "date": "2026-11-30",
       "jobs": 27,
       "clicks_planned": 79975,
       "clicks_unused": 25
     },
     {
       "day": 2,
-      "date": "2026-11-27",
+      "date": "2026-12-01",
       "jobs": 2,
       "clicks_planned": 511,
       "clicks_unused": 79489
     },
     {
       "day": 3,
-      "date": "2026-11-28",
+      "date": "2026-12-02",
       "jobs": 0,
       "clicks_planned": 0,
       "clicks_unused": 80000
@@ -51,7 +51,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 1,
       "shift": "A"
     },
@@ -65,7 +65,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 2,
       "shift": "A"
     },
@@ -79,7 +79,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 3,
       "shift": "A"
     },
@@ -93,7 +93,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 4,
       "shift": "A"
     },
@@ -107,7 +107,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 5,
       "shift": "A"
     },
@@ -121,7 +121,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 6,
       "shift": "A"
     },
@@ -135,7 +135,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 7,
       "shift": "A"
     },
@@ -149,7 +149,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 8,
       "shift": "A"
     },
@@ -163,7 +163,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 9,
       "shift": "A"
     },
@@ -177,7 +177,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 10,
       "shift": "A"
     },
@@ -191,7 +191,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 11,
       "shift": "A"
     },
@@ -205,7 +205,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 12,
       "shift": "A"
     },
@@ -219,7 +219,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 13,
       "shift": "A"
     },
@@ -233,7 +233,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 14,
       "shift": "A"
     },
@@ -247,7 +247,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 15,
       "shift": "A"
     },
@@ -261,7 +261,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 16,
       "shift": "A"
     },
@@ -275,7 +275,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 17,
       "shift": "A"
     },
@@ -289,7 +289,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 18,
       "shift": "A"
     },
@@ -303,7 +303,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 19,
       "shift": "A"
     },
@@ -317,7 +317,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 20,
       "shift": "A"
     },
@@ -331,7 +331,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 21,
       "shift": "A"
     },
@@ -345,7 +345,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 22,
       "shift": "A"
     },
@@ -359,7 +359,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 23,
       "shift": "A"
     },
@@ -373,7 +373,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 24,
       "shift": "A"
     },
@@ -387,7 +387,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 25,
       "shift": "A"
     },
@@ -401,7 +401,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 26,
       "shift": "A to B"
     },
@@ -415,7 +415,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-11-26",
+      "plan_date": "2026-11-30",
       "order_in_day": 27,
       "shift": "B"
     },
@@ -429,7 +429,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 2,
-      "plan_date": "2026-11-27",
+      "plan_date": "2026-12-01",
       "order_in_day": 1,
       "shift": "A"
     },
@@ -443,7 +443,7 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 2,
-      "plan_date": "2026-11-27",
+      "plan_date": "2026-12-01",
       "order_in_day": 2,
       "shift": "A"
     }

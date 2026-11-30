@@ -1,0 +1,78 @@
+// src/api/plannerApi.js
+// Talks to the planner helper (planner_api.py) running on the same laptop.
+
+const BASE_URL = "http://127.0.0.1:5000";
+
+// Today's date as YYYY-MM-DD in the planner's own (local) time
+function todayIso() {
+  const d = new Date();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${month}-${day}`;
+}
+
+// Is the helper program running? (true / false)
+export async function isHelperRunning() {
+  try {
+    const response = await fetch(`${BASE_URL}/api/health`);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+// Runs the planner. It can take up to about a minute.
+//   file         : an Excel file chosen by the planner (optional;
+//                  without it the helper uses Inputs.xlsx in its own folder)
+//   lastMaterial : "coded" or "uncoded" = what the 7-K printed last
+//   startDate    : "YYYY-MM-DD" (default: today)
+export async function runPlanner({ file = null, lastMaterial = "uncoded", startDate = null } = {}) {
+  const form = new FormData();
+  if (file) form.append("file", file);
+  form.append("last_material", lastMaterial);
+  form.append("start_date", startDate || todayIso());
+
+  let response;
+  try {
+    response = await fetch(`${BASE_URL}/api/plan`, { method: "POST", body: form });
+  } catch {
+    throw new Error("The planner helper is not running. Start it with: py planner_api.py");
+  }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "The planner could not make a plan.");
+  return data;
+}
+
+// The last plan that was made (no new run). Returns null if there is none yet.
+export async function getLatestPlan() {
+  try {
+    const response = await fetch(`${BASE_URL}/api/plan/latest`);
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+// Order inside one machine: by date, then by order in the day.
+// Jobs without a date (waiting, needs decision) go to the end.
+export function sortByDate(a, b) {
+  const aHasDate = a.plan_date ? 0 : 1;
+  const bHasDate = b.plan_date ? 0 : 1;
+  if (aHasDate !== bHasDate) return aHasDate - bHasDate;
+  if (a.plan_date !== b.plan_date) return a.plan_date < b.plan_date ? -1 : 1;
+  return (a.order_in_day || 0) - (b.order_in_day || 0);
+}
+
+// Splits the list of jobs into one group per machine, each group sorted by date.
+// Returns:  [ { machine: "7-K", jobs: [ ... ] }, ... ]
+export function groupByMachine(jobs) {
+  const groups = {};
+  for (const job of jobs) {
+    if (!groups[job.machine]) groups[job.machine] = [];
+    groups[job.machine].push(job);
+  }
+  return Object.keys(groups)
+    .sort()
+    .map((machine) => ({ machine, jobs: groups[machine].sort(sortByDate) }));
+}

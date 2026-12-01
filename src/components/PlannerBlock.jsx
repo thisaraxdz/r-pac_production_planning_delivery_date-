@@ -1,4 +1,4 @@
-import { Fragment } from "react"
+import { Fragment, useState } from "react"
 import PageControls from "./PageControls"
 import { formatDate, formatLongDate } from "../utils/scheduleHelpers"
 
@@ -60,6 +60,7 @@ function headingText(job, group, days) {
 
 // One machine with the real plan from the planner. It is read-only for now.
 function PlannerBlock({ machine, jobs, days, page, pageSize, onPageChange }) {
+  const [open, setOpen] = useState(true)
   const ordered = orderJobs(jobs)
 
   // How many jobs and clicks are in each group (used in the headings)
@@ -81,88 +82,100 @@ function PlannerBlock({ machine, jobs, days, page, pageSize, onPageChange }) {
 
   return (
     <section className="machine-block">
-      <div className="block-head">
-        <h2>{machine}</h2>
-        <span className="block-count">
-          {plural(ordered.length, "job")}, real plan from the planner (print dates)
-        </span>
-      </div>
+      <h2 className="block-head">
+        <button
+          type="button"
+          className="block-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <span className="block-arrow" aria-hidden="true" />
+          <span className="block-name">{machine}</span>
+          <span className="block-count">
+            {plural(ordered.length, "job")}, real plan from the planner (print dates)
+          </span>
+        </button>
+      </h2>
 
-      <div className="card table-card orders-table-card">
-        <table className="orders-table planner-table">
-          <colgroup>
-            <col className="pcol-order" />
-            <col />
-            <col className="pcol-customer" />
-            <col className="pcol-type" />
-            <col className="pcol-material" />
-            <col className="pcol-clicks" />
-            <col className="pcol-date" />
-            <col className="pcol-shift" />
-            <col className="pcol-status" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Order</th>
-              <th>Reference</th>
-              <th>Customer</th>
-              <th>Type</th>
-              <th>Material</th>
-              <th className="number-cell">Clicks</th>
-              <th>Print date</th>
-              <th>Shift</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pageRows.map((job) => {
-              const key = groupKeyOf(job)
-              const showHeading = key !== previousKey
-              previousKey = key
+      {open && (
+        <>
+          <div className="card table-card orders-table-card">
+            <table className="orders-table planner-table">
+              <colgroup>
+                <col className="pcol-order" />
+                <col />
+                <col className="pcol-customer" />
+                <col className="pcol-type" />
+                <col className="pcol-material" />
+                <col className="pcol-clicks" />
+                <col className="pcol-date" />
+                <col className="pcol-shift" />
+                <col className="pcol-status" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Reference</th>
+                  <th>Customer</th>
+                  <th>Type</th>
+                  <th>Material</th>
+                  <th className="number-cell">Clicks</th>
+                  <th>Print date</th>
+                  <th>Shift</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageRows.map((job) => {
+                  const key = groupKeyOf(job)
+                  const showHeading = key !== previousKey
+                  previousKey = key
 
-              const info = STATUS_INFO[job.status] ?? { label: job.status, className: "tag-risk" }
+                  const info = STATUS_INFO[job.status] ?? { label: job.status, className: "tag-risk" }
 
-              return (
-                <Fragment key={job.so}>
-                  {showHeading && (
-                    <tr className="group-heading-row">
-                      <td colSpan={9}>{headingText(job, groups.get(key), days)}</td>
-                    </tr>
-                  )}
-                  <tr>
-                    <td className="so-text">SO {job.so}</td>
-                    <td className="reference-cell">{job.reference}</td>
-                    <td>{job.customer}</td>
-                    <td>{titleCase(job.order_type)}</td>
-                    <td>{titleCase(job.material)}</td>
-                    <td className="number-cell">{(job.clicks ?? 0).toLocaleString()}</td>
-                    <td className="date-cell">
-                      {job.plan_date ? formatDate(job.plan_date) : "No date yet"}
-                    </td>
-                    <td>{job.shift ?? ""}</td>
-                    <td>
-                      <span className={`tag ${info.className}`}>{info.label}</span>
-                    </td>
-                  </tr>
-                </Fragment>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+                  return (
+                    <Fragment key={job.so}>
+                      {showHeading && (
+                        <tr className="group-heading-row">
+                          <td colSpan={9}>{headingText(job, groups.get(key), days)}</td>
+                        </tr>
+                      )}
+                      <tr>
+                        <td className="so-text">SO {job.so}</td>
+                        <td className="reference-cell">{job.reference}</td>
+                        <td>{job.customer}</td>
+                        <td>{titleCase(job.order_type)}</td>
+                        <td>{titleCase(job.material)}</td>
+                        <td className="number-cell">{(job.clicks ?? 0).toLocaleString()}</td>
+                        <td className="date-cell">
+                          {job.plan_date ? formatDate(job.plan_date) : "No date yet"}
+                        </td>
+                        <td>{job.shift ?? ""}</td>
+                        <td>
+                          <span className={`tag ${info.className}`}>{info.label}</span>
+                        </td>
+                      </tr>
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
 
-      {totalPages > 1 && (
-        <PageControls
-          page={currentPage}
-          totalPages={totalPages}
-          firstShown={firstIndex + 1}
-          lastShown={firstIndex + pageRows.length}
-          total={ordered.length}
-          onPageChange={onPageChange}
-        />
+          {totalPages > 1 && (
+            <PageControls
+              page={currentPage}
+              totalPages={totalPages}
+              firstShown={firstIndex + 1}
+              lastShown={firstIndex + pageRows.length}
+              total={ordered.length}
+              onPageChange={onPageChange}
+            />
+          )}
+        </>
       )}
     </section>
   )
 }
 
-export default PlannerBlock  
+export default PlannerBlock

@@ -4,6 +4,7 @@ import NavBar from "./components/NavBar"
 import ScrollManager from "./components/ScrollManager"
 import OrdersPage from "./pages/OrdersPage"
 import OrderDetailPage from "./pages/OrderDetailPage"
+import PlannerPage from "./pages/PlannerPage"
 import SchedulePage from "./pages/SchedulePage"
 
 function App() {
@@ -26,6 +27,7 @@ function App() {
       <Routes>
         <Route path="/" element={<OrdersPage />} />
         <Route path="/orders/:soNumber" element={<OrderDetailPage />} />
+        <Route path="/planner" element={<PlannerPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
       </Routes>
     </div>

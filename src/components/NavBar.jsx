@@ -7,6 +7,7 @@ function NavBar() {
 
   // The "Delivery dates" tab stays highlighted on the list and on every SO profile
   const onDeliveryDates = pathname === "/" || pathname.startsWith("/orders")
+  const onPlanner = pathname.startsWith("/planner")
   const onSchedule = pathname.startsWith("/schedule")
 
   return (
@@ -19,6 +20,9 @@ function NavBar() {
       <nav className="navbar" aria-label="Main">
         <Link to="/" className={onDeliveryDates ? "nav-tab active" : "nav-tab"}>
           Delivery dates
+        </Link>
+        <Link to="/planner" className={onPlanner ? "nav-tab active" : "nav-tab"}>
+          Planner
         </Link>
         <Link to="/schedule" className={onSchedule ? "nav-tab active" : "nav-tab"}>
           Schedule board

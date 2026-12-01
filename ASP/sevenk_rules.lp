@@ -30,11 +30,11 @@ day(1..H) :- horizon(H).
    #sum { N,J : assign(J,D), clicks(J,N) } > C.
 
 % ---------------------------------------------------------------------
-% 4. Material (coded / uncoded) comes from the reference number
+% 4. Material (coated / uncoated) comes from the reference number
 % ---------------------------------------------------------------------
 material(J,M) :- job_ref(J,R), ref_material(R,M).
-other(coded,uncoded).
-other(uncoded,coded).
+other(coated,uncoated).
+other(uncoated,coated).
 
 mat_in_day(D,M) :- assign(J,D), day(D), material(J,M).
 nonempty(D)     :- assign(_,D), day(D).

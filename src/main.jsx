@@ -4,13 +4,16 @@ import { BrowserRouter } from 'react-router'
 import './index.css'
 import App from './App.jsx'
 import ScheduleProvider from './context/ScheduleProvider.jsx'
+import PlannerProvider from './context/PlannerProvider.jsx'
 import './theme.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
       <ScheduleProvider>
-        <App />
+        <PlannerProvider>
+          <App />
+        </PlannerProvider>
       </ScheduleProvider>
     </BrowserRouter>
   </StrictMode>,

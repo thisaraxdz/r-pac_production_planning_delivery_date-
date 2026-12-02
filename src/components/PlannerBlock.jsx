@@ -1,4 +1,5 @@
-import { Fragment, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
+import { Link } from "react-router"
 import PageControls from "./PageControls"
 import { formatDate, formatLongDate } from "../utils/scheduleHelpers"
 
@@ -14,6 +15,28 @@ function titleCase(text) {
   return String(text ?? "")
     .toLowerCase()
     .replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+function TrashIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3 6h18" />
+      <path d="M8 6V4h8v2" />
+      <path d="M6 6l1 14h10l1-14" />
+      <path d="M10 10v6" />
+      <path d="M14 10v6" />
+    </svg>
+  )
 }
 
 // Planned jobs first (by date, then order in the day), then waiting, then needs decision
@@ -58,9 +81,23 @@ function headingText(job, group, days) {
   return `${title}: ${plural(group.count, "job")}, ${group.clicks.toLocaleString()} clicks`
 }
 
-// One machine with the real plan from the planner. It is read-only for now.
-function PlannerBlock({ machine, jobs, days, page, pageSize, onPageChange }) {
+// One machine with the real plan from the planner. Click the name to open or close it.
+function PlannerBlock({
+  machine,
+  jobs,
+  days,
+  page,
+  pageSize,
+  onPageChange,
+  selectMode,
+  selected,
+  onToggleOne,
+  onTogglePage,
+  onRowClick,
+  onAskDelete,
+}) {
   const [open, setOpen] = useState(true)
+  const headerCheckRef = useRef(null)
   const ordered = orderJobs(jobs)
 
   // How many jobs and clicks are in each group (used in the headings)
@@ -77,6 +114,18 @@ function PlannerBlock({ machine, jobs, days, page, pageSize, onPageChange }) {
   const currentPage = Math.min(page, totalPages)
   const firstIndex = (currentPage - 1) * pageSize
   const pageRows = ordered.slice(firstIndex, firstIndex + pageSize)
+
+  const allPageSelected = pageRows.length > 0 && pageRows.every((job) => selected.has(job.so))
+  const somePageSelected = pageRows.some((job) => selected.has(job.so))
+
+  // The header checkbox shows a dash when only some rows of the page are selected
+  useEffect(() => {
+    if (headerCheckRef.current) {
+      headerCheckRef.current.indeterminate = somePageSelected && !allPageSelected
+    }
+  }, [somePageSelected, allPageSelected, selectMode, open])
+
+  const columnCount = selectMode ? 11 : 10
 
   let previousKey = null
 
@@ -102,6 +151,7 @@ function PlannerBlock({ machine, jobs, days, page, pageSize, onPageChange }) {
           <div className="card table-card orders-table-card">
             <table className="orders-table planner-table">
               <colgroup>
+                {selectMode && <col className="pcol-check" />}
                 <col className="pcol-order" />
                 <col />
                 <col className="pcol-customer" />
@@ -111,9 +161,21 @@ function PlannerBlock({ machine, jobs, days, page, pageSize, onPageChange }) {
                 <col className="pcol-date" />
                 <col className="pcol-shift" />
                 <col className="pcol-status" />
+                <col className="pcol-delete" />
               </colgroup>
               <thead>
                 <tr>
+                  {selectMode && (
+                    <th className="check-cell">
+                      <input
+                        type="checkbox"
+                        ref={headerCheckRef}
+                        checked={allPageSelected}
+                        onChange={() => onTogglePage(pageRows.map((job) => job.so), allPageSelected)}
+                        aria-label={`Select all ${machine} jobs on this page`}
+                      />
+                    </th>
+                  )}
                   <th>Order</th>
                   <th>Reference</th>
                   <th>Customer</th>
@@ -123,6 +185,9 @@ function PlannerBlock({ machine, jobs, days, page, pageSize, onPageChange }) {
                   <th>Print date</th>
                   <th>Shift</th>
                   <th>Status</th>
+                  <th className="delete-cell">
+                    <span className="visually-hidden">Delete</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -137,11 +202,32 @@ function PlannerBlock({ machine, jobs, days, page, pageSize, onPageChange }) {
                     <Fragment key={job.so}>
                       {showHeading && (
                         <tr className="group-heading-row">
-                          <td colSpan={9}>{headingText(job, groups.get(key), days)}</td>
+                          <td colSpan={columnCount}>{headingText(job, groups.get(key), days)}</td>
                         </tr>
                       )}
-                      <tr>
-                        <td className="so-text">SO {job.so}</td>
+                      <tr
+                        className={selected.has(job.so) ? "row-selected planner-row" : "planner-row"}
+                        onClick={() => onRowClick(job.so)}
+                      >
+                        {selectMode && (
+                          <td className="check-cell" onClick={(event) => event.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={selected.has(job.so)}
+                              onChange={() => onToggleOne(job.so)}
+                              aria-label={`Select SO ${job.so}`}
+                            />
+                          </td>
+                        )}
+                        <td>
+                          <Link
+                            to={`/planner/jobs/${encodeURIComponent(job.so)}`}
+                            className="so-link so-text"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            SO {job.so}
+                          </Link>
+                        </td>
                         <td className="reference-cell">{job.reference}</td>
                         <td>{job.customer}</td>
                         <td>{titleCase(job.order_type)}</td>
@@ -153,6 +239,17 @@ function PlannerBlock({ machine, jobs, days, page, pageSize, onPageChange }) {
                         <td>{job.shift ?? ""}</td>
                         <td>
                           <span className={`tag ${info.className}`}>{info.label}</span>
+                        </td>
+                        <td className="delete-cell" onClick={(event) => event.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`Delete SO ${job.so}`}
+                            title="Delete this job"
+                            onClick={() => onAskDelete([job.so])}
+                          >
+                            <TrashIcon />
+                          </button>
                         </td>
                       </tr>
                     </Fragment>

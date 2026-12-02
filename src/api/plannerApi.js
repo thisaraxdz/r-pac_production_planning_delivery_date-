@@ -26,11 +26,18 @@ export async function isHelperRunning() {
 //                  without it the helper uses Inputs.xlsx in its own folder)
 //   lastMaterial : "coded" or "uncoded" = what the 7-K printed last
 //   startDate    : "YYYY-MM-DD" (default: today)
-export async function runPlanner({ file = null, lastMaterial = "uncoded", startDate = null } = {}) {
+//   excludeSo    : SO numbers the planner deleted. The helper leaves them out of the plan.
+export async function runPlanner({
+  file = null,
+  lastMaterial = "uncoded",
+  startDate = null,
+  excludeSo = [],
+} = {}) {
   const form = new FormData();
   if (file) form.append("file", file);
   form.append("last_material", lastMaterial);
   form.append("start_date", startDate || todayIso());
+  form.append("exclude_so", JSON.stringify(excludeSo));
 
   let response;
   try {

@@ -3,6 +3,18 @@ import { PlannerContext } from "./PlannerContext"
 import { getLatestPlan, isHelperRunning, runPlanner } from "../api/plannerApi"
 import { todayIso } from "../utils/scheduleHelpers"
 
+const STORAGE_KEY = "planner-removed-jobs"
+
+// The deleted jobs are remembered in the browser, so they stay deleted after a refresh
+function loadRemoved() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY))
+    return Array.isArray(saved) ? saved : []
+  } catch {
+    return []
+  }
+}
+
 // Keeps the planner's answer for the whole app, so it stays when you change tabs
 function PlannerProvider({ children }) {
   const [plan, setPlan] = useState(null) // the last answer of the helper
@@ -12,6 +24,16 @@ function PlannerProvider({ children }) {
   const [helperUp, setHelperUp] = useState(null) // null = checking, true = running, false = not running
   const [lastMaterial, setLastMaterial] = useState("uncoded")
   const [startDate, setStartDate] = useState(todayIso())
+  const [removed, setRemoved] = useState(loadRemoved) // SO numbers the planner deleted
+
+  // Remember the deleted jobs
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(removed))
+    } catch {
+      // The browser does not allow saving. The list is kept only while the page is open.
+    }
+  }, [removed])
 
   // When the app opens: is the helper running? If yes, load the last plan.
   useEffect(() => {
@@ -42,6 +64,16 @@ function PlannerProvider({ children }) {
     return () => clearInterval(timer)
   }, [running])
 
+  // Deleting a job: it is hidden now, and left out of the next plan
+  function removeJobs(sos) {
+    setRemoved((current) => [...new Set([...current, ...sos])])
+  }
+
+  function restoreJobs(sos) {
+    const back = new Set(sos)
+    setRemoved((current) => current.filter((so) => !back.has(so)))
+  }
+
   async function run() {
     if (running) return
     setError("")
@@ -49,7 +81,7 @@ function PlannerProvider({ children }) {
     setRunning(true)
 
     try {
-      const data = await runPlanner({ lastMaterial, startDate })
+      const data = await runPlanner({ lastMaterial, startDate, excludeSo: removed })
       setPlan(data)
       setHelperUp(true)
     } catch (problem) {
@@ -72,6 +104,9 @@ function PlannerProvider({ children }) {
         setLastMaterial,
         startDate,
         setStartDate,
+        removed,
+        removeJobs,
+        restoreJobs,
         run,
       }}
     >

@@ -58,7 +58,7 @@ CAPACITY_PER_SHIFT = 40000    # clicks per shift
 PLAN_DAYS = 4                 # working days planned in one round; jobs that do
                               # not fit wait for the next round (carry-over)
 WORKING_SUNDAY = False        # True if Sunday is also a working day
-START_DATE = date(2026, 8, 4)  # day 1 of the plan.  For real use write: date.today()
+START_DATE = date.today()      # day 1 of the plan (today). For a fixed test date write: date(2026, 8, 4)
 TIME_LIMIT_SECONDS = 60       # stop searching after this many seconds
 
 # How the order type written in the sheet is understood.

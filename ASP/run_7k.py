@@ -19,6 +19,8 @@ from pathlib import Path
 
 import clingo
 import pandas as pd
+
+import reference_db
 from openpyxl import load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
@@ -77,7 +79,8 @@ ORDER_TYPE_NAMES = {
     "sample": "sample",
     "normal": "normal",
 }
-MATERIAL_NAMES = {"coded": "coded", "uncoded": "uncoded"}
+# COATED / UNCOATED mean the same as CODED / UNCODED
+MATERIAL_NAMES = reference_db.MATERIAL_NAMES
 
 # PRIORITY LEVELS. A bigger number = more important.
 # Order from the planner: REPLACE > QR > CORE > EXPRESS/SPEED
@@ -115,7 +118,9 @@ def clean_text(value):
     return str(value).strip()
 
 
-def read_input(input_path):
+def read_input(input_path, exclude_so=None):                  # NEW: exclude_so
+    exclude_so = set(exclude_so or [])                        # NEW: SO numbers deleted in the dashboard
+
     if not Path(input_path).exists():
         raise DataProblem(f"Input file not found: {input_path}")
 
@@ -136,14 +141,17 @@ def read_input(input_path):
         )
     can_check = CHECK_COLUMNS and all(n in frame.columns for n in CHECK_COLUMNS.values())
 
+    table = reference_db.get_map()          # reference -> material (planner.db)
     job_list, problems, warnings = [], [], []
-    seen, material_of = set(), {}
+    seen, material_of, not_in_table = set(), {}, set()
     other_machine = 0
 
     for index, row in frame.iterrows():
         so = clean_text(row[COLUMNS["so"]])
         if not so:
             continue                                   # empty row
+        if so in exclude_so:                           # NEW
+            continue                                   # NEW: deleted in the dashboard, leave it out
         if clean_text(row[COLUMNS["machine"]]).upper() != MACHINE_NAME.upper():
             other_machine += 1
             continue                                   # a different machine
@@ -162,15 +170,29 @@ def read_input(input_path):
             row_problems.append(f"SO {so}: reference is empty.")
         if type_text not in ORDER_TYPE_NAMES:
             row_problems.append(f"SO {so}: unknown order type '{type_text}'.")
-        if mat_text not in MATERIAL_NAMES:
-            row_problems.append(f"SO {so}: material must be CODED or UNCODED, found '{mat_text}'.")
         if pd.isna(clicks) or float(clicks) <= 0:
             row_problems.append(f"SO {so}: TOTAL CLICKS must be more than 0, found '{clicks}'.")
         if row_problems:
             problems += row_problems
             continue
 
-        material = MATERIAL_NAMES[mat_text]
+        sheet_material = MATERIAL_NAMES.get(mat_text)
+        if ref in table:                       # the reference table is trusted first
+            material = table[ref]
+            if sheet_material and sheet_material != material:
+                warnings.append(
+                    f"SO {so}: the sheet says {sheet_material.upper()} but the reference "
+                    f"table says {material.upper()} for '{ref}'. The table is used.")
+        elif sheet_material:
+            material = sheet_material
+            if table and ref not in not_in_table:
+                not_in_table.add(ref)
+                warnings.append(f"Reference '{ref}' is not in the reference table yet. "
+                                f"The sheet's value ({material.upper()}) is used. Please add it.")
+        else:
+            problems.append(f"SO {so}: material is empty or not understood ('{mat_text}') "
+                            f"and reference '{ref}' is not in the reference table.")
+            continue
         if ref in material_of and material_of[ref] != material:
             problems.append(f"Reference '{ref}' is CODED in one row and UNCODED in another (SO {so}).")
             continue
@@ -430,8 +452,10 @@ def save_excel(input_path, output_path, start, job_list, big, atoms, horizon, pl
 # COMPUTE THE PLAN  (used by main() below and by planner_api.py)
 # =====================================================================
 
-def compute_plan(input_path=None, last_material=None, start_date=None, time_limit=None):
+def compute_plan(input_path=None, last_material=None, start_date=None, time_limit=None,
+                 exclude_so=None):                                # NEW: exclude_so
     """Runs the whole 7-K planning and returns the answer as a dictionary.
+    exclude_so = SO numbers that were deleted in the dashboard (left out of the plan).
     Raises DataProblem with a clear message if the data cannot be used."""
     input_path = Path(input_path or INPUT_FILE)
     last_material = (last_material or LAST_MATERIAL).strip().lower()
@@ -440,7 +464,7 @@ def compute_plan(input_path=None, last_material=None, start_date=None, time_limi
     start = start_date or START_DATE
     limit = time_limit or TIME_LIMIT_SECONDS
 
-    job_list, warnings, other_machine = read_input(input_path)
+    job_list, warnings, other_machine = read_input(input_path, exclude_so)   # NEW: exclude_so
 
     big = [j for j in job_list if j["clicks"] > CAPACITY_PER_DAY]
     normal_jobs = [j for j in job_list if j["clicks"] <= CAPACITY_PER_DAY]

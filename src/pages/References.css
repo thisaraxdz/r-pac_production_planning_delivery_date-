@@ -1,0 +1,106 @@
+/* The References tab */
+
+/* ---------- Add a reference ---------- */
+
+.ref-add {
+  margin-top: 20px;
+  padding: 20px 24px;
+}
+
+.ref-add h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.ref-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ref-add-input {
+  flex: 1 1 320px;
+}
+
+.ref-add .problems {
+  margin-top: 12px;
+}
+
+/* Boxes and drop-downs of this tab */
+.ref-input {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--umber);
+  font: inherit;
+}
+
+.ref-input:focus {
+  outline: none;
+  border-color: var(--gold-deep);
+  box-shadow: 0 0 0 3px rgba(212, 167, 44, 0.35);
+}
+
+/* ---------- The table ---------- */
+
+.orders-table.ref-table {
+  min-width: 0;
+}
+
+.ref-table .ref-col-material {
+  width: 150px;
+}
+
+.ref-table .ref-col-actions {
+  width: 170px;
+}
+
+.ref-table tbody tr {
+  cursor: default;
+}
+
+.ref-table .ref-input {
+  width: 100%;
+}
+
+.ref-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.ref-actions .icon-button + .icon-button {
+  margin-left: 4px;
+}
+
+.ref-editing {
+  background: var(--gold-wash);
+}
+
+.ref-small {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+.ref-actions .ref-small + .ref-small {
+  margin-left: 6px;
+}
+
+/* ---------- The material tags ---------- */
+
+.mat-tag {
+  padding: 4px 14px;
+  font-size: 13px;
+}
+
+.mat-tag-coded {
+  border: 1px solid var(--gold);
+  background: var(--gold-wash);
+  color: var(--umber);
+}
+
+.mat-tag-uncoded {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+}

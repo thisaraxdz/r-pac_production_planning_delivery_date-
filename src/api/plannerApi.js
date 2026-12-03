@@ -83,3 +83,32 @@ export function groupByMachine(jobs) {
     .sort()
     .map((machine) => ({ machine, jobs: groups[machine].sort(sortByDate) }));
 }
+// ---------- Reference table (reference number -> coded / uncoded) ----------
+export async function getReferences() {
+  const response = await fetch(`${BASE_URL}/api/references`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Could not load the references.");
+  return data.references;
+}
+
+export async function saveReference(reference, material) {
+  const response = await fetch(`${BASE_URL}/api/references`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reference, material }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Could not save the reference.");
+  return data;
+}
+
+export async function deleteReference(reference) {
+  const response = await fetch(`${BASE_URL}/api/references`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reference }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Could not delete the reference.");
+  return data;
+}

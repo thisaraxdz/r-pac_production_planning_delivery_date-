@@ -169,8 +169,8 @@ function PlannerPage() {
             <label className="planner-field">
               <span>Last material on the 7-K</span>
               <select value={lastMaterial} onChange={(event) => setLastMaterial(event.target.value)}>
-                <option value="uncoded">Uncoded</option>
-                <option value="coded">Coded</option>
+                <option value="uncoated">Uncoated</option>
+                <option value="coated">Coated</option>
               </select>
             </label>
             <label className="planner-field">

@@ -1,7 +1,7 @@
 {
   "meta": {
     "machine": "7-K",
-    "generated_at": "2026-12-02T08:56:32",
+    "generated_at": "2026-12-02T15:56:11",
     "start_date": "2026-12-02",
     "last_material": "uncoded",
     "capacity_per_day": 80000,
@@ -12,7 +12,8 @@
     "blanket_changes": 2,
     "search_finished": false,
     "label": "Best plan found so far (time limit reached, NOT proven best).",
-    "rows_skipped_other_machines": 0
+    "rows_skipped_other_machines": 0,
+    "jobs_excluded": 0
   },
   "warnings": [
     "SO 26020626_0: TOTAL CLICKS in the sheet is 9,000, but Quantity / UP PLAN x COLOURS gives 61,744. The sheet value is used. Please check this cell."

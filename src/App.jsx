@@ -6,6 +6,7 @@ import OrdersPage from "./pages/OrdersPage"
 import OrderDetailPage from "./pages/OrderDetailPage"
 import PlannerPage from "./pages/PlannerPage"
 import PlannerJobPage from "./pages/PlannerJobPage"
+import ReferencesPage from "./pages/ReferencesPage"
 import SchedulePage from "./pages/SchedulePage"
 
 function App() {
@@ -30,6 +31,7 @@ function App() {
         <Route path="/orders/:soNumber" element={<OrderDetailPage />} />
         <Route path="/planner" element={<PlannerPage />} />
         <Route path="/planner/jobs/:so" element={<PlannerJobPage />} />
+        <Route path="/references" element={<ReferencesPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
       </Routes>
     </div>

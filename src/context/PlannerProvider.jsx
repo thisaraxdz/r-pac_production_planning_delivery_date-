@@ -15,6 +15,22 @@ function loadRemoved() {
   }
 }
 
+// The helper writes CODED / UNCODED. On screen we write COATED / UNCOATED (same meaning).
+function swapWords(text) {
+  return String(text ?? "")
+    .replace(/\buncoded\b/gi, (word) => (word === word.toUpperCase() ? "UNCOATED" : "uncoated"))
+    .replace(/\bcoded\b/gi, (word) => (word === word.toUpperCase() ? "COATED" : "coated"))
+}
+
+function showCoated(plan) {
+  return {
+    ...plan,
+    meta: { ...plan.meta, last_material: swapWords(plan.meta?.last_material) },
+    warnings: (plan.warnings ?? []).map(swapWords),
+    jobs: (plan.jobs ?? []).map((job) => ({ ...job, material: swapWords(job.material) })),
+  }
+}
+
 // Keeps the planner's answer for the whole app, so it stays when you change tabs
 function PlannerProvider({ children }) {
   const [plan, setPlan] = useState(null) // the last answer of the helper
@@ -22,7 +38,7 @@ function PlannerProvider({ children }) {
   const [seconds, setSeconds] = useState(0)
   const [error, setError] = useState("")
   const [helperUp, setHelperUp] = useState(null) // null = checking, true = running, false = not running
-  const [lastMaterial, setLastMaterial] = useState("uncoded")
+  const [lastMaterial, setLastMaterial] = useState("uncoded") // sent to the helper as coded / uncoded
   const [startDate, setStartDate] = useState(todayIso())
   const [removed, setRemoved] = useState(loadRemoved) // SO numbers the planner deleted
 
@@ -47,8 +63,8 @@ function PlannerProvider({ children }) {
 
       const latest = await getLatestPlan()
       if (cancelled || !latest) return
-      setPlan(latest)
       if (latest.meta?.last_material) setLastMaterial(latest.meta.last_material)
+      setPlan(showCoated(latest))
     }
 
     load()
@@ -82,7 +98,7 @@ function PlannerProvider({ children }) {
 
     try {
       const data = await runPlanner({ lastMaterial, startDate, excludeSo: removed })
-      setPlan(data)
+      setPlan(showCoated(data))
       setHelperUp(true)
     } catch (problem) {
       setError(problem.message)

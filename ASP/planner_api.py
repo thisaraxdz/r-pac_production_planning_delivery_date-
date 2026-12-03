@@ -7,10 +7,12 @@ Then open:       http://127.0.0.1:5000        (a small preview page)
 The dashboard talks to it through these addresses:
   GET  /api/health         -> {"ok": true}   (is the helper running?)
   POST /api/plan           -> runs the planner and returns the plan as JSON
-                              (optional form fields: file, last_material, start_date)
+                              (optional form fields: file, last_material, start_date,
+                               exclude_so = a JSON list of SO numbers to leave out)
   GET  /api/plan/latest    -> the last plan that was made (no new run)
 """
 
+import inspect
 import json
 import tempfile
 import threading
@@ -19,6 +21,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 
+import reference_db
 import run_7k
 
 BASE_DIR = Path(__file__).parent
@@ -33,7 +36,7 @@ def allow_dashboard(response):
     """Lets the React dashboard (another address on the same laptop) call this helper."""
     response.headers["Access-Control-Allow-Origin"] = "*"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
     return response
 
 
@@ -45,6 +48,26 @@ def preview_page():
 @app.route("/api/health")
 def health():
     return jsonify({"ok": True})
+
+
+@app.route("/api/references", methods=["GET", "POST", "DELETE", "OPTIONS"])
+def references():
+    """GET = list all.  POST {reference, material} = add or change.
+    DELETE {reference} = remove one."""
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if request.method == "GET":
+        return jsonify({"references": reference_db.list_references()})
+
+    body = request.get_json(silent=True) or {}
+    if request.method == "POST":
+        try:
+            return jsonify(reference_db.save_reference(body.get("reference"), body.get("material")))
+        except ValueError as problem:
+            return jsonify({"error": str(problem)}), 400
+    if reference_db.delete_reference(body.get("reference")):
+        return jsonify({"deleted": str(body.get("reference")).strip()})
+    return jsonify({"error": "That reference is not in the table."}), 404
 
 
 @app.route("/api/plan/latest")
@@ -80,13 +103,34 @@ def make_plan():
         except ValueError:
             return jsonify({"error": "start_date must look like 2026-11-26."}), 400
 
+        # 2b. SO numbers the planner deleted in the dashboard (they must be left out of the plan)
+        try:
+            exclude_so = [str(so) for so in json.loads(request.form.get("exclude_so") or "[]")]
+        except (ValueError, TypeError):
+            return jsonify({"error": "exclude_so must be a list of SO numbers, written as JSON."}), 400
+
+        # run_7k.compute_plan only gets the list if it knows how to use it
+        options = {}
+        knows_exclude = "exclude_so" in inspect.signature(run_7k.compute_plan).parameters
+        if exclude_so and knows_exclude:
+            options["exclude_so"] = set(exclude_so)
+
         # 3. Run the planner
         try:
             result = run_7k.compute_plan(input_path=input_path,
                                          last_material=last_material,
-                                         start_date=start)
+                                         start_date=start,
+                                         **options)
         except run_7k.DataProblem as problem:
             return jsonify({"error": str(problem)}), 400
+
+        # Tell the dashboard what happened with the deleted jobs
+        if exclude_so and not knows_exclude:
+            result.setdefault("warnings", []).append(
+                f"{len(exclude_so)} deleted job(s) could NOT be left out of this plan yet, "
+                "because run_7k.py does not know exclude_so."
+            )
+        result.setdefault("meta", {})["jobs_excluded"] = len(options.get("exclude_so", []))
 
         result.pop("_internal", None)               # not needed by the dashboard
         LATEST_FILE.write_text(json.dumps(result, indent=2), encoding="utf-8")

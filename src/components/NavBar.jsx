@@ -9,6 +9,7 @@ function NavBar() {
   const onDeliveryDates = pathname === "/" || pathname.startsWith("/orders")
   const onPlanner = pathname.startsWith("/planner")
   const onSchedule = pathname.startsWith("/schedule")
+  const onReferences = pathname.startsWith("/references")
 
   return (
     <>
@@ -26,6 +27,9 @@ function NavBar() {
         </Link>
         <Link to="/schedule" className={onSchedule ? "nav-tab active" : "nav-tab"}>
           Schedule board
+        </Link>
+        <Link to="/references" className={onReferences ? "nav-tab active" : "nav-tab"}>
+          References
         </Link>
       </nav>
     </>

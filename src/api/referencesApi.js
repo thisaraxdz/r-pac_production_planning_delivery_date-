@@ -23,26 +23,26 @@ async function request(path, options) {
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
-// All references: [ { reference, material: "coded" | "uncoded", updated_at } ]
+// All references: [ { reference, machine, material: "coated" | "uncoated" | null, updated_at } ]
 export async function listReferences() {
   const data = await request("/api/references");
   return data?.references ?? [];
 }
 
-// Adds a new reference, or changes the material of an existing one.
-// material can be "coated", "uncoated", "coded" or "uncoded".
-export function saveReference(reference, material) {
+// Adds a new row, or changes the material of an existing row (the same reference + machine).
+// material: "coated", "uncoated" or null (null is only allowed for machines other than the 7-K)
+export function saveReference(reference, material = null, machine = "7-K") {
   return request("/api/references", {
     method: "POST",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ reference, material }),
+    body: JSON.stringify({ reference, material, machine }),
   });
 }
 
-export function deleteReference(reference) {
+export function deleteReference(reference, machine = "7-K") {
   return request("/api/references", {
     method: "DELETE",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ reference }),
+    body: JSON.stringify({ reference, machine }),
   });
 }

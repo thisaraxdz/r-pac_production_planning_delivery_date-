@@ -1,5 +1,27 @@
 /* The References tab */
 
+/* ---------- The machines with their number of references ---------- */
+
+.ref-machines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ref-machine-chip {
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ref-machine-chip b {
+  color: var(--umber);
+}
+
 /* ---------- Add a reference ---------- */
 
 .ref-add {
@@ -15,11 +37,20 @@
 .ref-add-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   gap: 12px;
 }
 
+.ref-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .ref-add-input {
-  flex: 1 1 320px;
+  flex: 1 1 280px;
 }
 
 .ref-add .problems {
@@ -48,8 +79,16 @@
   min-width: 0;
 }
 
+.ref-table .ref-col-machine {
+  width: 130px;
+}
+
 .ref-table .ref-col-material {
-  width: 150px;
+  width: 190px;
+}
+
+.ref-table .ref-col-updated {
+  width: 120px;
 }
 
 .ref-table .ref-col-actions {
@@ -93,14 +132,20 @@
   font-size: 13px;
 }
 
-.mat-tag-coded {
+.mat-tag-coated {
   border: 1px solid var(--gold);
   background: var(--gold-wash);
   color: var(--umber);
 }
 
-.mat-tag-uncoded {
+.mat-tag-uncoated {
   border: 1px solid var(--line);
   background: var(--surface);
+  color: var(--muted);
+}
+
+.mat-tag-none {
+  border: 1px dashed var(--line);
+  background: transparent;
   color: var(--muted);
 }

@@ -55,7 +55,7 @@
   <div class="bar">
     <label>Excel file (optional)<br><input type="file" id="file" accept=".xlsx"></label>
     <label>Machine printed last<br>
-      <select id="last"><option value="uncoded">uncoded</option><option value="coded">coded</option></select>
+      <select id="last"><option value="uncoated">uncoated</option><option value="coated">coated</option></select>
     </label>
     <label>Plan starts on<br><input type="date" id="start"></label>
     <button id="run">Run planner</button>
@@ -131,7 +131,7 @@ function render(data) {
       tr.appendChild(el("td", j.reference));
       tr.appendChild(el("td", j.customer || "-"));
       tr.appendChild(el("td", j.order_type));
-      tr.appendChild(el("td", j.material, j.material === "CODED" ? "tag-coded" : "tag-uncoded"));
+      tr.appendChild(el("td", j.material, j.material === "COATED" ? "tag-coded" : "tag-uncoded"));
       tr.appendChild(el("td", j.clicks.toLocaleString(), "num"));
       tr.appendChild(el("td", j.shift || "-"));
       const st = el("td"); st.appendChild(el("span", statusText[j.status], "pill " + j.status));

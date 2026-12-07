@@ -38,7 +38,7 @@ other(uncoated,coated).
 
 mat_in_day(D,M) :- assign(J,D), day(D), material(J,M).
 nonempty(D)     :- assign(_,D), day(D).
-both(D)         :- mat_in_day(D,coded), mat_in_day(D,uncoded).
+both(D)         :- mat_in_day(D,coated), mat_in_day(D,uncoated).
 
 % On a day with jobs, one material block is printed first.
 1 { first_mat(D,M) : mat_in_day(D,M) } 1 :- nonempty(D).
@@ -85,7 +85,7 @@ ref_day(R,D) :- assign(J,D), day(D), job_ref(J,R).
 %     put on the waiting list if the days are really full.)
 #minimize { X*(H-D+1)@L,D : unused(D,X), horizon(H), fill_level(L) }.
 
-% (c) Fewer blanket changes (coded <-> uncoded)
+% (c) Fewer blanket changes (coated <-> uncoated)
 #minimize { 1@L,D,enter  : switch_enter(D),  switch_level(L) ;
             1@L,D,inside : switch_inside(D), switch_level(L) }.
 

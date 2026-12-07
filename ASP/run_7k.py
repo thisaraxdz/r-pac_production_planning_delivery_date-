@@ -52,8 +52,8 @@ OPTIONAL_COLUMNS = {"customer": "CUSTOMER"}
 # Optional columns, used only to double-check the clicks. Use None to switch off.
 CHECK_COLUMNS = {"quantity": "Quantity", "up_plan": "UP PLAN", "colours": "NO OF COLOURS"}
 
-# What did the 7-K print last, before this list starts?  "coded" or "uncoded"
-LAST_MATERIAL = "uncoded"
+# What did the 7-K print last, before this list starts?  "coated" or "uncoated"
+LAST_MATERIAL = "uncoated"
 
 CAPACITY_PER_DAY = 80000      # clicks per day (shift A + shift B)
 CAPACITY_PER_SHIFT = 40000    # clicks per shift
@@ -79,7 +79,7 @@ ORDER_TYPE_NAMES = {
     "sample": "sample",
     "normal": "normal",
 }
-# COATED / UNCOATED mean the same as CODED / UNCODED
+# The sheet may say CODED / UNCODED; this is understood as COATED / UNCOATED
 MATERIAL_NAMES = reference_db.MATERIAL_NAMES
 
 # PRIORITY LEVELS. A bigger number = more important.
@@ -98,7 +98,7 @@ URGENCY_LEVELS = {
     "normal": 2,
 }
 FILL_LEVEL = 5      # fill each day close to 80,000 clicks
-SWITCH_LEVEL = 4    # fewer coded <-> uncoded blanket changes
+SWITCH_LEVEL = 4    # fewer coated <-> uncoated blanket changes
 REF_LEVEL = 1       # same reference on the same day
 
 
@@ -141,7 +141,7 @@ def read_input(input_path, exclude_so=None):                  # NEW: exclude_so
         )
     can_check = CHECK_COLUMNS and all(n in frame.columns for n in CHECK_COLUMNS.values())
 
-    table = reference_db.get_map()          # reference -> material (planner.db)
+    table = reference_db.get_map(MACHINE_NAME)   # reference -> material for this machine (planner.db)
     job_list, problems, warnings = [], [], []
     seen, material_of, not_in_table = set(), {}, set()
     other_machine = 0
@@ -194,7 +194,7 @@ def read_input(input_path, exclude_so=None):                  # NEW: exclude_so
                             f"and reference '{ref}' is not in the reference table.")
             continue
         if ref in material_of and material_of[ref] != material:
-            problems.append(f"Reference '{ref}' is CODED in one row and UNCODED in another (SO {so}).")
+            problems.append(f"Reference '{ref}' is COATED in one row and UNCOATED in another (SO {so}).")
             continue
         material_of[ref] = material
 
@@ -333,7 +333,7 @@ def build_plan(job_list, atoms, horizon, start):
             day_rows.append([d, dates[d - 1], 0, 0, CAPACITY_PER_DAY])
             continue
 
-        block_order = [first_mat[d]] + [m for m in ("coded", "uncoded") if m != first_mat[d]]
+        block_order = [first_mat[d]] + [m for m in ("coated", "uncoated") if m != first_mat[d]]
         sequence = []
         for mat in block_order:
             groups = {}
@@ -458,9 +458,9 @@ def compute_plan(input_path=None, last_material=None, start_date=None, time_limi
     exclude_so = SO numbers that were deleted in the dashboard (left out of the plan).
     Raises DataProblem with a clear message if the data cannot be used."""
     input_path = Path(input_path or INPUT_FILE)
-    last_material = (last_material or LAST_MATERIAL).strip().lower()
-    if last_material not in ("coded", "uncoded"):
-        raise DataProblem("last material must be 'coded' or 'uncoded'.")
+    last_material = reference_db.normal_material(last_material or LAST_MATERIAL)
+    if last_material is None:
+        raise DataProblem("last material must be 'coated' or 'uncoated'.")
     start = start_date or START_DATE
     limit = time_limit or TIME_LIMIT_SECONDS
 

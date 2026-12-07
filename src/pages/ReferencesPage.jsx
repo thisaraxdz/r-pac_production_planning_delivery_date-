@@ -6,19 +6,22 @@ import "./References.css"
 const PAGE_SIZES = [25, 50, 100]
 const CHANGE_HINT = "Run the planner again to use the change."
 
-// Inside the helper the words are coded / uncoded. On screen we write Coated / Uncoated (same meaning).
+// The machines that can be chosen. To add another machine, write its name here.
+const MACHINES = ["7-K", "SM-A", "SM-B", "SM-C"]
+const MATERIAL_MACHINE = "7-K" // the machine for which the material is required
+
+// The helper says coated / uncoated (the old words coded / uncoded mean the same)
 function normalMaterial(value) {
   const text = String(value ?? "").trim().toLowerCase()
-  if (text === "coded" || text === "coated") return "coded"
-  if (text === "uncoded" || text === "uncoated") return "uncoded"
-  return text
+  if (text === "coated" || text === "coded") return "coated"
+  if (text === "uncoated" || text === "uncoded") return "uncoated"
+  return ""
 }
 
 function materialLabel(value) {
-  const material = normalMaterial(value)
-  if (material === "coded") return "Coated"
-  if (material === "uncoded") return "Uncoated"
-  return value ?? ""
+  if (value === "coated") return "Coated"
+  if (value === "uncoated") return "Uncoated"
+  return "No material"
 }
 
 // "2026-12-03T10:15:00" becomes "3 Dec 2026"
@@ -27,6 +30,11 @@ function formatUpdated(text) {
   const date = new Date(text)
   if (Number.isNaN(date.getTime())) return text
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+}
+
+// A row is one reference on one machine
+function rowKey(item) {
+  return `${item.machine}|${item.reference}`
 }
 
 function PencilIcon() {
@@ -70,12 +78,40 @@ function TrashIcon() {
   )
 }
 
-function MaterialOptions() {
+// The material drop-down. For the 7-K a material must be chosen; for other machines it can stay empty.
+function MaterialSelect({ machine, value, onChange, onKeyDown, label }) {
   return (
-    <>
-      <option value="coded">Coated</option>
-      <option value="uncoded">Uncoated</option>
-    </>
+    <select
+      className="ref-input"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      onKeyDown={onKeyDown}
+      aria-label={label}
+    >
+      <option value="">{machine === MATERIAL_MACHINE ? "Choose the material" : "No material"}</option>
+      <option value="coated">Coated</option>
+      <option value="uncoated">Uncoated</option>
+    </select>
+  )
+}
+
+// The machine drop-down. A machine that is already in a row but not in the list is kept.
+function MachineSelect({ value, onChange, onKeyDown, label }) {
+  const choices = MACHINES.includes(value) ? MACHINES : [...MACHINES, value]
+  return (
+    <select
+      className="ref-input"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      onKeyDown={onKeyDown}
+      aria-label={label}
+    >
+      {choices.map((machine) => (
+        <option key={machine} value={machine}>
+          {machine}
+        </option>
+      ))}
+    </select>
   )
 }
 
@@ -86,22 +122,25 @@ function ReferencesPage() {
   const [loadError, setLoadError] = useState("")
   const [reloadCount, setReloadCount] = useState(0)
 
-  // Search, filter and pages
+  // Search, filters and pages
   const [query, setQuery] = useState("")
-  const [material, setMaterial] = useState("")
+  const [machineFilter, setMachineFilter] = useState("")
+  const [materialFilter, setMaterialFilter] = useState("")
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(50)
 
   // Adding
   const [newReference, setNewReference] = useState("")
-  const [newMaterial, setNewMaterial] = useState("uncoded")
+  const [newMachine, setNewMachine] = useState(MATERIAL_MACHINE)
+  const [newMaterial, setNewMaterial] = useState("")
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState("")
 
   // Editing: "editing" is the row being changed (null = none)
   const [editing, setEditing] = useState(null)
   const [editReference, setEditReference] = useState("")
-  const [editMaterial, setEditMaterial] = useState("uncoded")
+  const [editMachine, setEditMachine] = useState(MATERIAL_MACHINE)
+  const [editMaterial, setEditMaterial] = useState("")
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState("")
 
@@ -153,41 +192,70 @@ function ReferencesPage() {
     setReloadCount((count) => count + 1)
   }
 
-  // The material is always "coded" or "uncoded" from here on
+  // Every row has a machine and a material that is "coated", "uncoated" or "" (none)
   const items = useMemo(
-    () => all.map((item) => ({ ...item, material: normalMaterial(item.material) })),
+    () =>
+      all.map((item) => ({
+        reference: item.reference,
+        machine: item.machine || MATERIAL_MACHINE,
+        material: normalMaterial(item.material),
+        updated_at: item.updated_at,
+      })),
     [all]
   )
 
   const counts = useMemo(
     () => ({
       total: items.length,
-      coded: items.filter((item) => item.material === "coded").length,
-      uncoded: items.filter((item) => item.material === "uncoded").length,
+      coated: items.filter((item) => item.material === "coated").length,
+      uncoated: items.filter((item) => item.material === "uncoated").length,
     }),
     [items]
   )
 
-  // The rows that match the search and the material filter
+  // How many references each machine has
+  const machineCounts = useMemo(() => {
+    const result = {}
+    items.forEach((item) => {
+      result[item.machine] = (result[item.machine] ?? 0) + 1
+    })
+    return result
+  }, [items])
+
+  const machineChoices = useMemo(
+    () => [...new Set([...MACHINES, ...items.map((item) => item.machine)])],
+    [items]
+  )
+
+  // The rows that match the search and the filters
   const filtered = useMemo(() => {
     const text = query.trim().toLowerCase()
     return items
       .filter(
         (item) =>
-          (!material || item.material === material) &&
+          (!machineFilter || item.machine === machineFilter) &&
+          (!materialFilter ||
+            (materialFilter === "none" ? item.material === "" : item.material === materialFilter)) &&
           (!text || item.reference.toLowerCase().includes(text))
       )
-      .sort((a, b) => a.reference.toLowerCase().localeCompare(b.reference.toLowerCase()))
-  }, [items, query, material])
+      .sort(
+        (a, b) =>
+          a.reference.toLowerCase().localeCompare(b.reference.toLowerCase()) ||
+          a.machine.localeCompare(b.machine)
+      )
+  }, [items, query, machineFilter, materialFilter])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
   const firstIndex = (currentPage - 1) * pageSize
   const pageRows = filtered.slice(firstIndex, firstIndex + pageSize)
 
-  function exists(reference) {
+  // Is this reference already in the table for this machine?
+  function exists(reference, machine) {
     const wanted = reference.trim().toLowerCase()
-    return items.some((item) => item.reference.trim().toLowerCase() === wanted)
+    return items.some(
+      (item) => item.machine === machine && item.reference.trim().toLowerCase() === wanted
+    )
   }
 
   function changeQuery(value) {
@@ -195,8 +263,13 @@ function ReferencesPage() {
     setPage(1)
   }
 
-  function changeMaterial(value) {
-    setMaterial(value)
+  function changeMachineFilter(value) {
+    setMachineFilter(value)
+    setPage(1)
+  }
+
+  function changeMaterialFilter(value) {
+    setMaterialFilter(value)
     setPage(1)
   }
 
@@ -216,17 +289,25 @@ function ReferencesPage() {
       setAddError("Please write the reference.")
       return
     }
-    if (exists(reference)) {
-      setAddError(`The reference '${reference}' is already in the table. Use Edit to change its material.`)
+    if (newMachine === MATERIAL_MACHINE && !newMaterial) {
+      setAddError(`Please choose the material. It is required for the ${MATERIAL_MACHINE}.`)
+      return
+    }
+    if (exists(reference, newMachine)) {
+      setAddError(
+        `The reference '${reference}' is already in the table for ${newMachine}. Use Edit to change it.`
+      )
       return
     }
 
     setAdding(true)
     setAddError("")
     try {
-      await saveReference(reference, newMaterial)
+      await saveReference(reference, newMaterial || null, newMachine)
       setNewReference("")
-      setNotice({ text: `Added ${reference} (${materialLabel(newMaterial)}). ${CHANGE_HINT}` })
+      setNotice({
+        text: `Added ${reference} for ${newMachine} (${materialLabel(newMaterial)}). ${CHANGE_HINT}`,
+      })
       reload()
     } catch (problem) {
       setAddError(problem.message)
@@ -240,7 +321,8 @@ function ReferencesPage() {
   function startEdit(item) {
     setEditing(item)
     setEditReference(item.reference)
-    setEditMaterial(item.material === "coded" ? "coded" : "uncoded")
+    setEditMachine(item.machine)
+    setEditMaterial(item.material)
     setEditError("")
   }
 
@@ -257,13 +339,18 @@ function ReferencesPage() {
       setEditError("Please write the reference.")
       return
     }
-
-    const renamed = reference !== editing.reference
-    if (renamed && exists(reference)) {
-      setEditError(`The reference '${reference}' is already in the table.`)
+    if (editMachine === MATERIAL_MACHINE && !editMaterial) {
+      setEditError(`Please choose the material. It is required for the ${MATERIAL_MACHINE}.`)
       return
     }
-    if (!renamed && editMaterial === editing.material) {
+
+    // A new name or a new machine is a different row: it is saved as new, and the old row is removed
+    const moved = reference !== editing.reference || editMachine !== editing.machine
+    if (moved && exists(reference, editMachine)) {
+      setEditError(`The reference '${reference}' is already in the table for ${editMachine}.`)
+      return
+    }
+    if (!moved && editMaterial === editing.material) {
       cancelEdit() // nothing was changed
       return
     }
@@ -271,12 +358,13 @@ function ReferencesPage() {
     setSaving(true)
     setEditError("")
     try {
-      await saveReference(reference, editMaterial)
-      // A new name is saved as a new row, so the old row is removed
-      if (renamed) await deleteReference(editing.reference)
+      await saveReference(reference, editMaterial || null, editMachine)
+      if (moved) await deleteReference(editing.reference, editing.machine)
 
       setEditing(null)
-      setNotice({ text: `Saved ${reference} (${materialLabel(editMaterial)}). ${CHANGE_HINT}` })
+      setNotice({
+        text: `Saved ${reference} for ${editMachine} (${materialLabel(editMaterial)}). ${CHANGE_HINT}`,
+      })
       reload()
     } catch (problem) {
       setEditError(problem.message)
@@ -299,14 +387,14 @@ function ReferencesPage() {
     setConfirm(null)
 
     try {
-      await deleteReference(item.reference)
+      await deleteReference(item.reference, item.machine)
       setNotice({
-        text: `Deleted ${item.reference}. ${CHANGE_HINT}`,
-        // Undo puts the same reference back with its material
+        text: `Deleted ${item.reference} for ${item.machine}. ${CHANGE_HINT}`,
+        // Undo puts the same row back
         undo: async () => {
           try {
-            await saveReference(item.reference, item.material)
-            setNotice({ text: `${item.reference} is back.` })
+            await saveReference(item.reference, item.material || null, item.machine)
+            setNotice({ text: `${item.reference} is back for ${item.machine}.` })
             reload()
           } catch (problem) {
             setNotice({ text: `Could not undo: ${problem.message}` })
@@ -322,7 +410,7 @@ function ReferencesPage() {
   return (
     <div className="page">
       <h1>References</h1>
-      <p className="subtitle">The references and their material, kept in the planner database</p>
+      <p className="subtitle">The references with their machine and material, kept in the planner database</p>
 
       <div className="summary-cards">
         <div className="card summary-card">
@@ -331,34 +419,51 @@ function ReferencesPage() {
         </div>
         <div className="card summary-card">
           <span className="summary-label">Coated</span>
-          <span className="summary-value">{counts.coded.toLocaleString()}</span>
+          <span className="summary-value">{counts.coated.toLocaleString()}</span>
         </div>
         <div className="card summary-card">
           <span className="summary-label">Uncoated</span>
-          <span className="summary-value">{counts.uncoded.toLocaleString()}</span>
+          <span className="summary-value">{counts.uncoated.toLocaleString()}</span>
         </div>
       </div>
+
+      {Object.keys(machineCounts).length > 0 && (
+        <div className="ref-machines">
+          {Object.entries(machineCounts).map(([machine, count]) => (
+            <span className="ref-machine-chip" key={machine}>
+              {machine}: <b>{count.toLocaleString()}</b>
+            </span>
+          ))}
+        </div>
+      )}
 
       <form className="card ref-add" onSubmit={handleAdd}>
         <h2>Add a reference</h2>
         <div className="ref-add-row">
-          <input
-            type="text"
-            className="ref-input ref-add-input"
-            value={newReference}
-            onChange={(event) => setNewReference(event.target.value)}
-            placeholder="Write the reference, for example FG_LV_H1 22-T2-MINI MB_S112443_MB"
-            aria-label="New reference"
-          />
-          <select
-            className="ref-input"
-            value={newMaterial}
-            onChange={(event) => setNewMaterial(event.target.value)}
-            aria-label="Material of the new reference"
-          >
-            <MaterialOptions />
-          </select>
-          <button type="submit" className="btn-primary" disabled={adding}>
+          <label className="ref-field ref-add-input">
+            <span>Reference</span>
+            <input
+              type="text"
+              className="ref-input"
+              value={newReference}
+              onChange={(event) => setNewReference(event.target.value)}
+              placeholder="For example FG_LV_H1 22-T2-MINI MB_S112443_MB"
+            />
+          </label>
+          <label className="ref-field">
+            <span>Machine</span>
+            <MachineSelect value={newMachine} onChange={setNewMachine} label="Machine of the new reference" />
+          </label>
+          <label className="ref-field">
+            <span>{newMachine === MATERIAL_MACHINE ? "Material (required)" : "Material (optional)"}</span>
+            <MaterialSelect
+              machine={newMachine}
+              value={newMaterial}
+              onChange={setNewMaterial}
+              label="Material of the new reference"
+            />
+          </label>
+          <button type="submit" className="btn-primary ref-add-button" disabled={adding}>
             {adding ? "Adding..." : "Add"}
           </button>
         </div>
@@ -391,12 +496,27 @@ function ReferencesPage() {
         </div>
         <select
           className="ref-input"
-          value={material}
-          onChange={(event) => changeMaterial(event.target.value)}
+          value={machineFilter}
+          onChange={(event) => changeMachineFilter(event.target.value)}
+          aria-label="Show only one machine"
+        >
+          <option value="">All machines</option>
+          {machineChoices.map((machine) => (
+            <option key={machine} value={machine}>
+              {machine}
+            </option>
+          ))}
+        </select>
+        <select
+          className="ref-input"
+          value={materialFilter}
+          onChange={(event) => changeMaterialFilter(event.target.value)}
           aria-label="Show only one material"
         >
           <option value="">All materials</option>
-          <MaterialOptions />
+          <option value="coated">Coated</option>
+          <option value="uncoated">Uncoated</option>
+          <option value="none">No material</option>
         </select>
         <label className="pagination-size">
           <span>Rows per page</span>
@@ -445,13 +565,15 @@ function ReferencesPage() {
         <table className="orders-table ref-table">
           <colgroup>
             <col />
+            <col className="ref-col-machine" />
             <col className="ref-col-material" />
-            <col className="ref-col-material" />
+            <col className="ref-col-updated" />
             <col className="ref-col-actions" />
           </colgroup>
           <thead>
             <tr>
               <th>Reference</th>
+              <th>Machine</th>
               <th>Material</th>
               <th>Updated</th>
               <th>
@@ -462,7 +584,7 @@ function ReferencesPage() {
           <tbody>
             {pageRows.length === 0 && (
               <tr>
-                <td colSpan={4} className="empty-cell">
+                <td colSpan={5} className="empty-cell">
                   {loading
                     ? "Loading..."
                     : counts.total === 0
@@ -473,8 +595,8 @@ function ReferencesPage() {
             )}
 
             {pageRows.map((item) =>
-              editing && editing.reference === item.reference ? (
-                <tr key={item.reference} className="ref-editing">
+              editing && rowKey(editing) === rowKey(item) ? (
+                <tr key={rowKey(item)} className="ref-editing">
                   <td>
                     <input
                       type="text"
@@ -487,15 +609,21 @@ function ReferencesPage() {
                     />
                   </td>
                   <td>
-                    <select
-                      className="ref-input"
-                      value={editMaterial}
-                      onChange={(event) => setEditMaterial(event.target.value)}
+                    <MachineSelect
+                      value={editMachine}
+                      onChange={setEditMachine}
                       onKeyDown={handleEditKey}
-                      aria-label="Material"
-                    >
-                      <MaterialOptions />
-                    </select>
+                      label="Machine"
+                    />
+                  </td>
+                  <td>
+                    <MaterialSelect
+                      machine={editMachine}
+                      value={editMaterial}
+                      onChange={setEditMaterial}
+                      onKeyDown={handleEditKey}
+                      label="Material"
+                    />
                   </td>
                   <td />
                   <td className="ref-actions">
@@ -508,10 +636,11 @@ function ReferencesPage() {
                   </td>
                 </tr>
               ) : (
-                <tr key={item.reference}>
+                <tr key={rowKey(item)}>
                   <td className="reference-cell">{item.reference}</td>
+                  <td>{item.machine}</td>
                   <td>
-                    <span className={`tag mat-tag mat-tag-${item.material}`}>
+                    <span className={`tag mat-tag mat-tag-${item.material || "none"}`}>
                       {materialLabel(item.material)}
                     </span>
                   </td>
@@ -520,7 +649,7 @@ function ReferencesPage() {
                     <button
                       type="button"
                       className="icon-button"
-                      aria-label={`Edit ${item.reference}`}
+                      aria-label={`Edit ${item.reference} for ${item.machine}`}
                       title="Edit"
                       onClick={() => startEdit(item)}
                     >
@@ -529,7 +658,7 @@ function ReferencesPage() {
                     <button
                       type="button"
                       className="icon-button"
-                      aria-label={`Delete ${item.reference}`}
+                      aria-label={`Delete ${item.reference} for ${item.machine}`}
                       title="Delete"
                       onClick={() => setConfirm(item)}
                     >
@@ -559,8 +688,8 @@ function ReferencesPage() {
           <>
             <h2>Delete this reference?</h2>
             <p>
-              {confirm.reference} ({materialLabel(confirm.material)}) will be removed from the table. You can
-              undo it right after.
+              {confirm.reference} for {confirm.machine} ({materialLabel(confirm.material)}) will be removed
+              from the table. The same reference on other machines stays. You can undo it right after.
             </p>
             <div className="confirm-actions">
               <button type="button" className="btn-secondary" onClick={() => setConfirm(null)}>

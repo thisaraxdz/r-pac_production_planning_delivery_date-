@@ -52,22 +52,27 @@ def health():
 
 @app.route("/api/references", methods=["GET", "POST", "DELETE", "OPTIONS"])
 def references():
-    """GET = list all.  POST {reference, material} = add or change.
-    DELETE {reference} = remove one."""
+    """GET = list all (optional filter: ?machine=SM-A).
+    POST {reference, machine, material} = add or change one.
+    DELETE {reference, machine} = remove one.
+    If machine is not given it is 7-K. Material is "coated" or "uncoated"
+    (required for the 7-K, optional for other machines)."""
     if request.method == "OPTIONS":
         return ("", 204)
     if request.method == "GET":
-        return jsonify({"references": reference_db.list_references()})
+        return jsonify({"references": reference_db.list_references(request.args.get("machine"))})
 
     body = request.get_json(silent=True) or {}
     if request.method == "POST":
         try:
-            return jsonify(reference_db.save_reference(body.get("reference"), body.get("material")))
+            return jsonify(reference_db.save_reference(
+                body.get("reference"), body.get("machine"), body.get("material")))
         except ValueError as problem:
             return jsonify({"error": str(problem)}), 400
-    if reference_db.delete_reference(body.get("reference")):
-        return jsonify({"deleted": str(body.get("reference")).strip()})
-    return jsonify({"error": "That reference is not in the table."}), 404
+    if reference_db.delete_reference(body.get("reference"), body.get("machine")):
+        return jsonify({"deleted": str(body.get("reference")).strip(),
+                        "machine": reference_db.normal_machine(body.get("machine")) or reference_db.DEFAULT_MACHINE})
+    return jsonify({"error": "That reference is not in the table for this machine."}), 404
 
 
 @app.route("/api/plan/latest")

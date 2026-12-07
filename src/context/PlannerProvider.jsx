@@ -15,11 +15,19 @@ function loadRemoved() {
   }
 }
 
-// The helper writes CODED / UNCODED. On screen we write COATED / UNCOATED (same meaning).
+// Older plans may still say CODED / UNCODED. On screen we always write COATED / UNCOATED.
 function swapWords(text) {
   return String(text ?? "")
     .replace(/\buncoded\b/gi, (word) => (word === word.toUpperCase() ? "UNCOATED" : "uncoated"))
     .replace(/\bcoded\b/gi, (word) => (word === word.toUpperCase() ? "COATED" : "coated"))
+}
+
+// "coded" / "uncoded" (old words) and "coated" / "uncoated" all become "coated" / "uncoated"
+function normalMaterial(value) {
+  const text = String(value ?? "").trim().toLowerCase()
+  if (text === "coded" || text === "coated") return "coated"
+  if (text === "uncoded" || text === "uncoated") return "uncoated"
+  return "uncoated"
 }
 
 function showCoated(plan) {
@@ -38,7 +46,7 @@ function PlannerProvider({ children }) {
   const [seconds, setSeconds] = useState(0)
   const [error, setError] = useState("")
   const [helperUp, setHelperUp] = useState(null) // null = checking, true = running, false = not running
-  const [lastMaterial, setLastMaterial] = useState("uncoded") // sent to the helper as coded / uncoded
+  const [lastMaterial, setLastMaterial] = useState("uncoated") // "coated" or "uncoated"
   const [startDate, setStartDate] = useState(todayIso())
   const [removed, setRemoved] = useState(loadRemoved) // SO numbers the planner deleted
 
@@ -63,7 +71,7 @@ function PlannerProvider({ children }) {
 
       const latest = await getLatestPlan()
       if (cancelled || !latest) return
-      if (latest.meta?.last_material) setLastMaterial(latest.meta.last_material)
+      if (latest.meta?.last_material) setLastMaterial(normalMaterial(latest.meta.last_material))
       setPlan(showCoated(latest))
     }
 

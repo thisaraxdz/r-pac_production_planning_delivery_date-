@@ -1,19 +1,19 @@
 {
   "meta": {
     "machine": "7-K",
-    "generated_at": "2026-12-02T15:56:11",
-    "start_date": "2026-12-02",
+    "generated_at": "2026-12-06T21:17:38",
+    "start_date": "2026-12-06",
     "last_material": "uncoded",
     "capacity_per_day": 80000,
-    "total_clicks_planned": 80486,
-    "jobs_planned": 29,
+    "total_clicks_planned": 80466,
+    "jobs_planned": 28,
     "jobs_waiting": 0,
     "jobs_need_decision": 0,
     "blanket_changes": 2,
     "search_finished": false,
     "label": "Best plan found so far (time limit reached, NOT proven best).",
     "rows_skipped_other_machines": 0,
-    "jobs_excluded": 0
+    "jobs_excluded": 1
   },
   "warnings": [
     "SO 26020626_0: TOTAL CLICKS in the sheet is 9,000, but Quantity / UP PLAN x COLOURS gives 61,744. The sheet value is used. Please check this cell."
@@ -21,41 +21,27 @@
   "days": [
     {
       "day": 1,
-      "date": "2026-12-02",
-      "jobs": 27,
-      "clicks_planned": 79975,
-      "clicks_unused": 25
+      "date": "2026-12-07",
+      "jobs": 24,
+      "clicks_planned": 79863,
+      "clicks_unused": 137
     },
     {
       "day": 2,
-      "date": "2026-12-03",
-      "jobs": 2,
-      "clicks_planned": 511,
-      "clicks_unused": 79489
+      "date": "2026-12-08",
+      "jobs": 4,
+      "clicks_planned": 603,
+      "clicks_unused": 79397
     },
     {
       "day": 3,
-      "date": "2026-12-04",
+      "date": "2026-12-09",
       "jobs": 0,
       "clicks_planned": 0,
       "clicks_unused": 80000
     }
   ],
   "jobs": [
-    {
-      "so": "26020615_15",
-      "reference": "FG_LV_H1 22-T2-MINI MB_S112443LSE_MB",
-      "customer": "ORIT TRADING LANKA (PVT) LTD",
-      "order_type": "CORE",
-      "material": "UNCODED",
-      "clicks": 20,
-      "machine": "7-K",
-      "status": "planned",
-      "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 1,
-      "shift": "A"
-    },
     {
       "so": "26020615_12",
       "reference": "FG_LV_H1 22-T2-MINI MB_S112443LSE_MB",
@@ -66,8 +52,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 2,
+      "plan_date": "2026-12-07",
+      "order_in_day": 1,
       "shift": "A"
     },
     {
@@ -80,8 +66,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 3,
+      "plan_date": "2026-12-07",
+      "order_in_day": 2,
       "shift": "A"
     },
     {
@@ -94,8 +80,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 4,
+      "plan_date": "2026-12-07",
+      "order_in_day": 3,
       "shift": "A"
     },
     {
@@ -108,8 +94,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 5,
+      "plan_date": "2026-12-07",
+      "order_in_day": 4,
       "shift": "A"
     },
     {
@@ -122,8 +108,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 6,
+      "plan_date": "2026-12-07",
+      "order_in_day": 5,
       "shift": "A"
     },
     {
@@ -136,8 +122,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 7,
+      "plan_date": "2026-12-07",
+      "order_in_day": 6,
       "shift": "A"
     },
     {
@@ -150,8 +136,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 8,
+      "plan_date": "2026-12-07",
+      "order_in_day": 7,
       "shift": "A"
     },
     {
@@ -164,8 +150,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 9,
+      "plan_date": "2026-12-07",
+      "order_in_day": 8,
       "shift": "A"
     },
     {
@@ -178,8 +164,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 10,
+      "plan_date": "2026-12-07",
+      "order_in_day": 9,
       "shift": "A"
     },
     {
@@ -192,8 +178,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 11,
+      "plan_date": "2026-12-07",
+      "order_in_day": 10,
       "shift": "A"
     },
     {
@@ -206,8 +192,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 12,
+      "plan_date": "2026-12-07",
+      "order_in_day": 11,
       "shift": "A"
     },
     {
@@ -220,8 +206,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 13,
+      "plan_date": "2026-12-07",
+      "order_in_day": 12,
       "shift": "A"
     },
     {
@@ -234,8 +220,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 14,
+      "plan_date": "2026-12-07",
+      "order_in_day": 13,
       "shift": "A"
     },
     {
@@ -248,8 +234,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 15,
+      "plan_date": "2026-12-07",
+      "order_in_day": 14,
       "shift": "A"
     },
     {
@@ -262,8 +248,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 16,
+      "plan_date": "2026-12-07",
+      "order_in_day": 15,
       "shift": "A"
     },
     {
@@ -276,8 +262,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 17,
+      "plan_date": "2026-12-07",
+      "order_in_day": 16,
       "shift": "A"
     },
     {
@@ -290,36 +276,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 18,
-      "shift": "A"
-    },
-    {
-      "so": "26020664_0",
-      "reference": "FG_LA_COLOR-SIZE COMBINE STK_50559_SMS_OFFWHITE_SC_SS27_35X20MM",
-      "customer": "HIRDARAMANI INTERNATIONAL EXPORTS (PVT) LTD",
-      "order_type": "NORMAL",
-      "material": "UNCODED",
-      "clicks": 36,
-      "machine": "7-K",
-      "status": "planned",
-      "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 19,
-      "shift": "A"
-    },
-    {
-      "so": "26020656_0",
-      "reference": "FG_LA_COLOR-SIZE COMBINE STK_50559_SMS_OFFWHITE_SC_SS27_35X20MM",
-      "customer": "HIRDARAMANI INTERNATIONAL EXPORTS (PVT) LTD",
-      "order_type": "NORMAL",
-      "material": "UNCODED",
-      "clicks": 56,
-      "machine": "7-K",
-      "status": "planned",
-      "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 20,
+      "plan_date": "2026-12-07",
+      "order_in_day": 17,
       "shift": "A"
     },
     {
@@ -332,8 +290,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 21,
+      "plan_date": "2026-12-07",
+      "order_in_day": 18,
       "shift": "A"
     },
     {
@@ -346,8 +304,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 22,
+      "plan_date": "2026-12-07",
+      "order_in_day": 19,
       "shift": "A"
     },
     {
@@ -360,8 +318,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 23,
+      "plan_date": "2026-12-07",
+      "order_in_day": 20,
       "shift": "A"
     },
     {
@@ -374,8 +332,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 24,
+      "plan_date": "2026-12-07",
+      "order_in_day": 21,
       "shift": "A"
     },
     {
@@ -388,8 +346,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 25,
+      "plan_date": "2026-12-07",
+      "order_in_day": 22,
       "shift": "A"
     },
     {
@@ -402,8 +360,8 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 26,
+      "plan_date": "2026-12-07",
+      "order_in_day": 23,
       "shift": "A to B"
     },
     {
@@ -416,23 +374,9 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 1,
-      "plan_date": "2026-12-02",
-      "order_in_day": 27,
+      "plan_date": "2026-12-07",
+      "order_in_day": 24,
       "shift": "B"
-    },
-    {
-      "so": "26020597_0",
-      "reference": "FG_TES_SUPP/02/M15626G_HT",
-      "customer": "JAY JAY MILLS LANKA (PVT) LTD",
-      "order_type": "NORMAL",
-      "material": "UNCODED",
-      "clicks": 271,
-      "machine": "7-K",
-      "status": "planned",
-      "plan_day": 2,
-      "plan_date": "2026-12-03",
-      "order_in_day": 1,
-      "shift": "A"
     },
     {
       "so": "26020645_0",
@@ -444,8 +388,50 @@
       "machine": "7-K",
       "status": "planned",
       "plan_day": 2,
-      "plan_date": "2026-12-03",
+      "plan_date": "2026-12-08",
+      "order_in_day": 1,
+      "shift": "A"
+    },
+    {
+      "so": "26020664_0",
+      "reference": "FG_LA_COLOR-SIZE COMBINE STK_50559_SMS_OFFWHITE_SC_SS27_35X20MM",
+      "customer": "HIRDARAMANI INTERNATIONAL EXPORTS (PVT) LTD",
+      "order_type": "NORMAL",
+      "material": "UNCODED",
+      "clicks": 36,
+      "machine": "7-K",
+      "status": "planned",
+      "plan_day": 2,
+      "plan_date": "2026-12-08",
       "order_in_day": 2,
+      "shift": "A"
+    },
+    {
+      "so": "26020656_0",
+      "reference": "FG_LA_COLOR-SIZE COMBINE STK_50559_SMS_OFFWHITE_SC_SS27_35X20MM",
+      "customer": "HIRDARAMANI INTERNATIONAL EXPORTS (PVT) LTD",
+      "order_type": "NORMAL",
+      "material": "UNCODED",
+      "clicks": 56,
+      "machine": "7-K",
+      "status": "planned",
+      "plan_day": 2,
+      "plan_date": "2026-12-08",
+      "order_in_day": 3,
+      "shift": "A"
+    },
+    {
+      "so": "26020597_0",
+      "reference": "FG_TES_SUPP/02/M15626G_HT",
+      "customer": "JAY JAY MILLS LANKA (PVT) LTD",
+      "order_type": "NORMAL",
+      "material": "UNCODED",
+      "clicks": 271,
+      "machine": "7-K",
+      "status": "planned",
+      "plan_day": 2,
+      "plan_date": "2026-12-08",
+      "order_in_day": 4,
       "shift": "A"
     }
   ]

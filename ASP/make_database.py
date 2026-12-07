@@ -4,6 +4,7 @@ make_database.py  -  fills planner.db from the collected Excel list (run once)
 Run:   py make_database.py
 Safe to run again: it only ADDS references that are not in the database yet.
 It never changes or deletes what is already there.
+All references in this list are for the 7-K.
 """
 
 import sys
@@ -16,6 +17,7 @@ import reference_db
 BASE_DIR = Path(__file__).parent
 EXCEL_FILE = BASE_DIR / "Reference and materials.xlsx"
 SHEET_NAME = "7-K"
+MACHINE = "7-K"
 REFERENCE_COLUMN = "REFFERANCE"
 MATERIAL_COLUMN = "COATED /UNCOATED"
 
@@ -37,18 +39,18 @@ def main():
         if material is None:
             problems.append(f"Reference '{ref}': material '{row[MATERIAL_COLUMN]}' is not understood.")
         elif ref in wanted and wanted[ref] != material:
-            problems.append(f"Reference '{ref}' is both coded and uncoded in the list.")
+            problems.append(f"Reference '{ref}' is both coated and uncoated in the list.")
         else:
             wanted[ref] = material
     if problems:
         print("Please fix these in the Excel list first:\n  " + "\n  ".join(problems))
         sys.exit(1)
 
-    existing = reference_db.get_map()
+    existing = reference_db.get_map(MACHINE)
     added = 0
     for ref, material in wanted.items():
         if ref not in existing:
-            reference_db.save_reference(ref, material)
+            reference_db.save_reference(ref, MACHINE, material)
             added += 1
     print(f"Different references in the list: {len(wanted)}")
     print(f"Added to planner.db: {added}   already there (left unchanged): {len(wanted) - added}")

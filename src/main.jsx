@@ -6,6 +6,7 @@ import App from './App.jsx'
 import ScheduleProvider from './context/ScheduleProvider.jsx'
 import PlannerProvider from './context/PlannerProvider.jsx'
 import './theme.css'
+import './responsive.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

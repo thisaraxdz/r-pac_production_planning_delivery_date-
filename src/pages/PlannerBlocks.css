@@ -225,8 +225,10 @@
   color: var(--muted);
 }
 
+/* overflow-x: auto lets the table scroll sideways if it is wider than the card */
 .machine-block .orders-table-card {
   margin-top: 8px;
+  overflow-x: auto;
 }
 
 .machine-block .pagination {
@@ -271,6 +273,19 @@
 
 .planner-table .pcol-status {
   width: 132px;
+}
+
+/* Reference column: one line, with a gap before Customer.
+   Codes too long for the column end with "..."; hover shows the full code. */
+.planner-table .pcol-reference {
+  width: 300px;
+}
+
+.planner-table .reference-cell {
+  padding-right: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .planner-table tbody tr {

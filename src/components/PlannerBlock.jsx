@@ -153,7 +153,7 @@ function PlannerBlock({
               <colgroup>
                 {selectMode && <col className="pcol-check" />}
                 <col className="pcol-order" />
-                <col />
+                <col className="pcol-reference" />
                 <col className="pcol-customer" />
                 <col className="pcol-type" />
                 <col className="pcol-material" />
@@ -228,7 +228,7 @@ function PlannerBlock({
                             SO {job.so}
                           </Link>
                         </td>
-                        <td className="reference-cell">{job.reference}</td>
+                        <td className="reference-cell" title={job.reference}>{job.reference}</td>
                         <td>{job.customer}</td>
                         <td>{titleCase(job.order_type)}</td>
                         <td>{titleCase(job.material)}</td>

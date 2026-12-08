@@ -75,8 +75,17 @@
 
 /* ---------- The table ---------- */
 
+/* The table never gets narrower than 760px; on small screens it
+   scrolls sideways instead of squeezing the Reference column */
 .orders-table.ref-table {
-  min-width: 0;
+  min-width: 760px;
+}
+
+/* Each reference on one line; too long ones end with "..." */
+.ref-table .reference-cell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ref-table .ref-col-machine {

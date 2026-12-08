@@ -637,7 +637,7 @@ function ReferencesPage() {
                 </tr>
               ) : (
                 <tr key={rowKey(item)}>
-                  <td className="reference-cell">{item.reference}</td>
+                  <td className="reference-cell" title={item.reference}>{item.reference}</td>
                   <td>{item.machine}</td>
                   <td>
                     <span className={`tag mat-tag mat-tag-${item.material || "none"}`}>

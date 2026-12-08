@@ -17,7 +17,8 @@ body {
    overflow-x: clip stops anything too wide from making the whole page
    scroll sideways (tables still scroll inside their own box). */
 .app-shell {
-  max-width: none;
+  max-width: 1440px;
+  margin: 1 auto;
   padding: 18px 24px 48px;
   overflow-x: clip;
 }

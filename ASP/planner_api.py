@@ -23,6 +23,8 @@ from flask import Flask, jsonify, request, send_from_directory
 
 import reference_db
 import run_7k
+import sm_db
+import sm_import
 
 BASE_DIR = Path(__file__).parent
 LATEST_FILE = BASE_DIR / "last_plan.json"
@@ -73,6 +75,88 @@ def references():
         return jsonify({"deleted": str(body.get("reference")).strip(),
                         "machine": reference_db.normal_machine(body.get("machine")) or reference_db.DEFAULT_MACHINE})
     return jsonify({"error": "That reference is not in the table for this machine."}), 404
+
+
+@app.route("/api/sm-fields", methods=["GET", "POST", "DELETE", "OPTIONS"])
+def sm_fields():
+    """The columns of the SM-52 table. They are copied from the Excel sheets that are uploaded.
+    GET    = list the columns [ {key, label, data_type: "number"|"text", sort_order} ]
+    POST   {label, data_type?} = add one more column by hand
+           (send "key" too to change the title of an existing column)
+    DELETE {key} = hide a column (its stored values are kept)"""
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if request.method == "GET":
+        return jsonify({"fields": sm_db.list_fields()})
+    body = request.get_json(silent=True) or {}
+    try:
+        if request.method == "POST":
+            return jsonify(sm_db.save_field(body.get("label"), body.get("data_type", "text"),
+                                            body.get("key")))
+        if sm_db.remove_field(str(body.get("key") or "")):
+            return jsonify({"removed": body.get("key")})
+        return jsonify({"error": "That column does not exist."}), 404
+    except ValueError as problem:
+        return jsonify({"error": str(problem)}), 400
+
+
+@app.route("/api/sm-details", methods=["GET", "POST", "OPTIONS"])
+def sm_details():
+    """The rows of the SM-52 table (one row per reference number).
+    GET  = { fields: [...columns], details: [ {reference, machine, values: {...}, updated_at} ] }
+    POST {reference, values: {column key: value, ...}}
+         = add a row, or change only the values that are sent (null clears a value).
+    To delete a row use DELETE /api/references with the reference (and machine "SM-52")."""
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if request.method == "GET":
+        return jsonify({"fields": sm_db.list_fields(),
+                        "details": sm_db.list_details(request.args.get("machine"))})
+    body = request.get_json(silent=True) or {}
+    try:
+        return jsonify(sm_db.save_details(body.get("reference"), body.get("values"), body.get("machine")))
+    except ValueError as problem:
+        return jsonify({"error": str(problem)}), 400
+
+
+@app.route("/api/references/import", methods=["POST", "OPTIONS"])
+def import_sm_sheet():
+    """Upload an Excel sheet; the chosen columns become columns of the SM-52 table. Form fields:
+         file       = the .xlsx file
+         mode       = "preview" (default, saves nothing) or "save"
+         columns    = (optional) JSON list of the sheet's column titles to keep, e.g.
+                      ["UP Plan", "No of Colours"]. If missing, the columns that never differ
+                      for the same reference are used (see columns_available in the answer).
+         machines   = (optional) JSON list of machine names, taken from machines_in_sheet.
+                      If missing, the rows of machines starting with "SM" are used.
+         duplicates = (optional) "error" (default) | "first" | "last": what to do when the
+                      same reference has different values in different rows.
+         key_column = (optional) the title of the reference column, if it is not found automatically
+    (A "machine" field may still be sent; it is ignored, everything goes to SM-52.)"""
+    if request.method == "OPTIONS":
+        return ("", 204)
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        return jsonify({"error": "Please choose an Excel file."}), 400
+    try:
+        selected = json.loads(request.form["columns"]) if request.form.get("columns") else None
+        machines = json.loads(request.form["machines"]) if request.form.get("machines") else None
+        if (selected is not None and not isinstance(selected, list)) or \
+           (machines is not None and not isinstance(machines, list)):
+            raise ValueError
+    except (ValueError, TypeError):
+        return jsonify({"error": "columns and machines must be lists written as JSON."}), 400
+    temp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
+    upload.save(temp.name)
+    temp.close()
+    save = (request.form.get("mode") or "preview").lower() == "save"
+    result = sm_import.run_import(temp.name, request.form.get("key_column") or None, save=save,
+                                  selected=selected, machines=machines,
+                                  duplicates=(request.form.get("duplicates") or "error").lower())
+    if save and result["problems"]:
+        result["error"] = "Nothing was saved. Please fix the problems first."
+        return jsonify(result), 400
+    return jsonify(result)
 
 
 @app.route("/api/plan/latest")

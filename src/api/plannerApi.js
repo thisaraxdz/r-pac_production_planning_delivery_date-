@@ -87,9 +87,9 @@ export function groupByMachine(jobs) {
 
 // ---------- Reference table (reference number + machine -> coated / uncoated) ----------
 // A row looks like: { reference, machine: "7-K", material: "coated" | "uncoated" | null, updated_at }
-// The same reference can have a row for two machines (for example SM-A and 7-K).
+// The same reference can have a row for two machines (for example SM-52 and 7-K).
 
-// All references. Give a machine name (for example "SM-A") to get only that machine.
+// All references. Give a machine name (for example "SM-52") to get only that machine.
 export async function getReferences(machine = null) {
   const query = machine ? `?machine=${encodeURIComponent(machine)}` : "";
   const response = await fetch(`${BASE_URL}/api/references${query}`);
@@ -121,4 +121,88 @@ export async function deleteReference(reference, machine = "7-K") {
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Could not delete the reference.");
   return data;
+}
+
+
+// ---------- SM-52: the table (its columns come from the uploaded Excel sheet) ----------
+
+// The one SM machine
+export const SM_MACHINE = "SM-52";
+
+// Sends the request. If the helper is not running, the planner gets a clear message.
+async function smFetch(path, options) {
+  try {
+    return await fetch(`${BASE_URL}${path}`, options);
+  } catch {
+    throw new Error("The planner helper is not running. Start it with: py planner_api.py");
+  }
+}
+
+async function readJson(response, fallbackMessage) {
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // the answer has no text
+  }
+  if (!response.ok) {
+    const error = new Error(data?.error || fallbackMessage);
+    error.data = data || {};     // the full answer (for example the list of problems)
+    throw error;
+  }
+  return data;
+}
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+// The columns of the SM table: [ { key, label, data_type: "number" | "text", sort_order } ]
+// There are no fixed columns. The list is empty until an Excel sheet has been uploaded.
+export async function getSmFields() {
+  const data = await readJson(await smFetch("/api/sm-fields"), "Could not load the columns.");
+  return data.fields;
+}
+
+// Returns { fields: [...], details: [ { reference, machine, values: { key: value }, updated_at } ] }
+export async function getSmDetails() {
+  return readJson(await smFetch("/api/sm-details"), "Could not load the SM details.");
+}
+
+// Adds a row, or changes only the values that are sent. Send null to clear a value.
+// Example: saveSmDetails("FG_LEVIS_X", { pantone_number: "P-123" })
+export async function saveSmDetails(reference, values) {
+  return readJson(
+    await smFetch("/api/sm-details", {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ reference, values }),
+    }),
+    "Could not save the SM details."
+  );
+}
+
+// In src/api/plannerApi.js, REPLACE the old importSmSheet function with this one.
+// (The old calls importSmSheet(file, null, "preview") keep working.)
+//
+// Upload an Excel sheet.
+//   mode "preview" saves nothing; mode "save" stores it (after the planner confirms).
+//   options (all optional):
+//     columns    : list of sheet column titles to keep, e.g. ["UP Plan", "No of Colours"]
+//                  (if missing, the helper ticks sensible columns itself, see columns_available)
+//     machines   : list of machine names (from machines_in_sheet) whose rows are used
+//                  (if missing: the rows of machines starting with "SM")
+//     duplicates : "error" (default) | "first" | "last" = what to do when the same
+//                  reference has different values in different rows
+//     keyColumn  : title of the reference column, if it is not found automatically
+export async function importSmSheet(file, machine = null, mode = "preview", options = {}) {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("mode", mode);
+  if (options.columns) form.append("columns", JSON.stringify(options.columns));
+  if (options.machines) form.append("machines", JSON.stringify(options.machines));
+  if (options.duplicates) form.append("duplicates", options.duplicates);
+  if (options.keyColumn) form.append("key_column", options.keyColumn);
+  return readJson(
+    await fetch(`${BASE_URL}/api/references/import`, { method: "POST", body: form }),
+    "Could not read the Excel file."
+  );
 }

@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router"
 import { formatLongDate, todayIso } from "../utils/scheduleHelpers"
+import ThemeToggle from "./ThemeToggle"
 import "./NavBar.css"
 
 function NavBar() {
@@ -15,7 +16,10 @@ function NavBar() {
     <>
       <header className="app-header">
         <span className="app-title">Delivery Date Dashboard</span>
-        <span className="app-date">{formatLongDate(todayIso())}</span>
+        <span className="app-header-right">
+          <span className="app-date">{formatLongDate(todayIso())}</span>
+          <ThemeToggle />
+        </span>
       </header>
 
       <nav className="navbar" aria-label="Main">

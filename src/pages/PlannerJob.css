@@ -99,3 +99,49 @@
   padding-left: 20px;
   color: var(--muted);
 }
+/* The dark chance card, while there are no numbers yet */
+.chance-card-empty {
+  background: var(--umber);
+  border-color: var(--umber);
+  border-top-color: var(--gold);
+  color: var(--bg);
+}
+
+.chance-card-empty h2 {
+  color: var(--gold);
+}
+
+.chance-card-empty .note {
+  color: var(--on-umber);
+}
+
+/* Editing steps: remove button and "Add a step" */
+.step-remove {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+.add-step-row {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+
+.add-step-row select {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--umber);
+  font-family: var(--font-body);
+}
+/* The safety gap drop-down */
+.gap-select {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--umber);
+  font-family: var(--font-body);
+}

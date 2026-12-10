@@ -4,6 +4,7 @@ import { getLatestPlan, isHelperRunning, runPlanner } from "../api/plannerApi"
 import { todayIso } from "../utils/scheduleHelpers"
 
 const STORAGE_KEY = "planner-removed-jobs"
+const EDITS_KEY = "planner-job-edits"
 
 // The deleted jobs are remembered in the browser, so they stay deleted after a refresh
 function loadRemoved() {
@@ -12,6 +13,16 @@ function loadRemoved() {
     return Array.isArray(saved) ? saved : []
   } catch {
     return []
+  }
+}
+
+// The planner's own changes to a job (accepted date, edited steps), also kept in the browser
+function loadEdits() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(EDITS_KEY))
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {}
+  } catch {
+    return {}
   }
 }
 
@@ -49,6 +60,7 @@ function PlannerProvider({ children }) {
   const [lastMaterial, setLastMaterial] = useState("uncoated") // "coated" or "uncoated"
   const [startDate, setStartDate] = useState(todayIso())
   const [removed, setRemoved] = useState(loadRemoved) // SO numbers the planner deleted
+  const [edits, setEdits] = useState(loadEdits) // { "SO number": { acceptedDate, steps } }
 
   // Remember the deleted jobs
   useEffect(() => {
@@ -58,6 +70,15 @@ function PlannerProvider({ children }) {
       // The browser does not allow saving. The list is kept only while the page is open.
     }
   }, [removed])
+
+  // Remember the planner's job edits
+  useEffect(() => {
+    try {
+      localStorage.setItem(EDITS_KEY, JSON.stringify(edits))
+    } catch {
+      // The browser does not allow saving. The edits are kept only while the page is open.
+    }
+  }, [edits])
 
   // When the app opens: is the helper running? If yes, load the last plan.
   useEffect(() => {
@@ -98,6 +119,20 @@ function PlannerProvider({ children }) {
     setRemoved((current) => current.filter((so) => !back.has(so)))
   }
 
+  // Saves a change of one job (only the fields that are sent are changed)
+  function saveEdit(so, changes) {
+    setEdits((current) => ({ ...current, [so]: { ...current[so], ...changes } }))
+  }
+
+  // Removes all the planner's changes of one job (it goes back to the plan)
+  function clearEdit(so) {
+    setEdits((current) => {
+      const next = { ...current }
+      delete next[so]
+      return next
+    })
+  }
+
   async function run() {
     if (running) return
     setError("")
@@ -131,6 +166,9 @@ function PlannerProvider({ children }) {
         removed,
         removeJobs,
         restoreJobs,
+        edits,
+        saveEdit,
+        clearEdit,
         run,
       }}
     >

@@ -53,11 +53,12 @@ state(0,M) :- last_material(M).
 state(D,M) :- end_mat(D,M).
 state(D,M) :- day(D), not nonempty(D), state(D-1,M).
 
-% A blanket change happens (a) when the day starts with a different
-% material from the one left on the machine, (b) when a day has both
-% materials (one change between the two blocks).
-switch_enter(D)  :- first_mat(D,M), state(D-1,M2), M != M2.
-switch_inside(D) :- both(D).
+% A blanket change happens only when the machine goes from UNCOATED to COATED:
+% (a) the day starts with coated, but the machine holds uncoated from before,
+% (b) a day has both materials and uncoated is printed first (so coated follows).
+% Going from coated to uncoated needs no change: the blanket can still be used.
+switch_enter(D)  :- first_mat(D,coated), state(D-1,uncoated).
+switch_inside(D) :- both(D), first_mat(D,uncoated).
 
 % ---------------------------------------------------------------------
 % 5. Clicks used and left empty on each day

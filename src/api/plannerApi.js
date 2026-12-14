@@ -22,8 +22,8 @@ export async function isHelperRunning() {
 }
 
 // Runs the planner. It can take up to about a minute.
-//   file         : an Excel file chosen by the planner (optional;
-//                  without it the helper uses Inputs.xlsx in its own folder)
+//   file         : a NEW Excel file chosen by the planner (optional).
+//                  Without it, the helper reuses the last uploaded sheet.
 //   lastMaterial : "coated" or "uncoated" = what the 7-K printed last
 //                  (the older words "coded" / "uncoded" are still accepted)
 //   startDate    : "YYYY-MM-DD" (default: today)
@@ -46,8 +46,14 @@ export async function runPlanner({
   } catch {
     throw new Error("The planner helper is not running. Start it with: py planner_api.py");
   }
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "The planner could not make a plan.");
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // the answer has no text
+  }
+  if (!response.ok) throw new Error(data?.error || "The planner could not make a plan.");
   return data;
 }
 
@@ -59,6 +65,18 @@ export async function getLatestPlan() {
     return await response.json();
   } catch {
     return null;
+  }
+}
+
+// Which Excel sheet the planner is using (the last one uploaded).
+// Returns { has_file: false } or { has_file: true, filename, uploaded_at }.
+export async function getPlanSource() {
+  try {
+    const response = await fetch(`${BASE_URL}/api/plan/source`);
+    if (!response.ok) return { has_file: false };
+    return await response.json();
+  } catch {
+    return { has_file: false };
   }
 }
 
@@ -123,7 +141,6 @@ export async function deleteReference(reference, machine = "7-K") {
   return data;
 }
 
-
 // ---------- SM-52: the table (its columns come from the uploaded Excel sheet) ----------
 
 // The one SM machine
@@ -147,7 +164,7 @@ async function readJson(response, fallbackMessage) {
   }
   if (!response.ok) {
     const error = new Error(data?.error || fallbackMessage);
-    error.data = data || {};     // the full answer (for example the list of problems)
+    error.data = data || {}; // the full answer (for example the list of problems)
     throw error;
   }
   return data;
@@ -180,18 +197,12 @@ export async function saveSmDetails(reference, values) {
   );
 }
 
-// In src/api/plannerApi.js, REPLACE the old importSmSheet function with this one.
-// (The old calls importSmSheet(file, null, "preview") keep working.)
-//
-// Upload an Excel sheet.
+// Upload an Excel sheet to the SM table.
 //   mode "preview" saves nothing; mode "save" stores it (after the planner confirms).
 //   options (all optional):
 //     columns    : list of sheet column titles to keep, e.g. ["UP Plan", "No of Colours"]
-//                  (if missing, the helper ticks sensible columns itself, see columns_available)
 //     machines   : list of machine names (from machines_in_sheet) whose rows are used
-//                  (if missing: the rows of machines starting with "SM")
-//     duplicates : "error" (default) | "first" | "last" = what to do when the same
-//                  reference has different values in different rows
+//     duplicates : "error" (default) | "first" | "last"
 //     keyColumn  : title of the reference column, if it is not found automatically
 export async function importSmSheet(file, machine = null, mode = "preview", options = {}) {
   const form = new FormData();

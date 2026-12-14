@@ -1,25 +1,29 @@
 """
-run_7k.py  -  7-K day planning, version 3 (also used by the dashboard helper)
+run_7k.py  -  7-K day planning, version 4 (also used by the dashboard helper)
 
 What this file does (in order):
-  1. Reads the planner's sheet (only the rows where MACHINE is 7-K)
-  2. Checks the data and stops with a clear message if something is wrong
-  3. Writes the facts and calls clingo with sevenk_rules.lp
-  4. Fills the PRINTING Date column and saves a NEW Excel file (your original
-     file is never changed)
+  1. Reads the planner's sheet and keeps ONLY the columns it needs
+     (SO number, reference, customer, order type, total clicks,
+      order place date, machine). Only the rows of the 7-K are planned.
+  2. Takes the material (coated / uncoated) of each reference from the
+     References table (planner.db). The sheet needs no material column.
+  3. Checks the data and stops with a clear message if something is wrong
+  4. Writes the facts and calls clingo with sevenk_rules.lp
+  5. (Command line only) Fills the PRINTING Date column in a NEW Excel file
 
 Run:   py run_7k.py
 """
-
+import time
 import math
+import re
 import sys
+from collections import Counter
 from copy import copy
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import clingo
 import pandas as pd
-
 import reference_db
 from openpyxl import load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -29,28 +33,37 @@ from openpyxl.styles import Alignment, Font, PatternFill
 # =====================================================================
 
 BASE_DIR = Path(__file__).parent
-INPUT_FILE = BASE_DIR / "Inputs.xlsx"               # the planner's Excel file
+INPUT_FILE = BASE_DIR / "Inputs.xlsx"               # used only by the command line
 RULES_FILE = BASE_DIR / "sevenk_rules.lp"           # the ASP rules
-OUTPUT_FILE = BASE_DIR / "Inputs_planned.xlsx"      # the plan is saved here
+OUTPUT_FILE = BASE_DIR / "Inputs_planned.xlsx"      # the command line saves the plan here
 
-SHEET_NAME = "Sheet1"        # the sheet that holds the job list
+SHEET_NAME = "Sheet1"        # preferred sheet name; if it is missing, the first sheet is used
 MACHINE_NAME = "7-K"         # only rows with this machine are planned
 
-# Column headings exactly as written in the planner's sheet
-# (spaces at the start or end of a heading do not matter).
+# The columns the planner needs (the other columns of the sheet are ignored).
+# Headings as written in the planner's sheet. Capitals, spaces and symbols
+# do not matter, and the other spellings in EXTRA_NAMES below are accepted too.
 COLUMNS = {
     "so": "New S/O Nu",
     "order_type": "Order type",
-    "material": "CODE /UNCODED",
     "reference": "REFFERANCE",
     "clicks": "TOTAL CLICKS",
     "machine": "MACHINE",
-    "print_date": "PRINTING Date",       # the plan is written into this column
+    "print_date": "PRINTING Date",       # only used by the command-line Excel output
 }
-# Optional column shown in the dashboard (the plan still works if it is missing)
-OPTIONAL_COLUMNS = {"customer": "CUSTOMER"}
-# Optional columns, used only to double-check the clicks. Use None to switch off.
-CHECK_COLUMNS = {"quantity": "Quantity", "up_plan": "UP PLAN", "colours": "NO OF COLOURS"}
+OPTIONAL_COLUMNS = {"customer": "CUSTOMER"}     # the plan still works if it is missing
+ORDER_DATE_COLUMN = "ORDER PLACE DATE"          # optional
+
+# Other names a needed column may have. To accept one more spelling, add it here.
+EXTRA_NAMES = {
+    "so": ["S/O Number", "SO Number", "SO No", "SO"],
+    "reference": ["REFERENCE", "REFERANCE", "REFFERENCE", "REF"],
+    "clicks": ["CLICKS"],
+    "order_type": ["ORDER TYPE"],
+    "machine": [],
+    "customer": [],
+    "order_date": ["ORDER DATE"],
+}
 
 # What did the 7-K print last, before this list starts?  "coated" or "uncoated"
 LAST_MATERIAL = "uncoated"
@@ -60,9 +73,9 @@ CAPACITY_PER_SHIFT = 40000    # clicks per shift
 PLAN_DAYS = 4                 # working days planned in one round; jobs that do
                               # not fit wait for the next round (carry-over)
 WORKING_SUNDAY = False        # True if Sunday is also a working day
-START_DATE = date.today()      # day 1 of the plan (today). For a fixed test date write: date(2026, 8, 4)
+START_DATE = date.today()     # day 1 of the plan (today)
 TIME_LIMIT_SECONDS = 60       # stop searching after this many seconds
-
+CLICK_UNIT = 50               # the solver counts clicks in blocks of 50 (makes it much faster)
 # How the order type written in the sheet is understood.
 # Left side = text in the sheet (capital letters do not matter).
 # Right side = the name used inside the model.
@@ -79,8 +92,6 @@ ORDER_TYPE_NAMES = {
     "sample": "sample",
     "normal": "normal",
 }
-# The sheet may say CODED / UNCODED; this is understood as COATED / UNCOATED
-MATERIAL_NAMES = reference_db.MATERIAL_NAMES
 
 # PRIORITY LEVELS. A bigger number = more important.
 # Order from the planner: REPLACE > QR > CORE > EXPRESS/SPEED
@@ -118,41 +129,97 @@ def clean_text(value):
     return str(value).strip()
 
 
-def read_input(input_path, exclude_so=None):                  # NEW: exclude_so
-    exclude_so = set(exclude_so or [])                        # NEW: SO numbers deleted in the dashboard
+def squash(text):
+    """'New S/O Nu' -> 'NEWSONU' (so small spelling differences do not matter)."""
+    return re.sub(r"[^A-Z0-9]", "", str(text).upper())
+
+
+def needed_names():
+    """The standard name of each needed column: {key: name}."""
+    names = {key: COLUMNS[key] for key in ("so", "reference", "order_type", "clicks", "machine")}
+    names["customer"] = OPTIONAL_COLUMNS["customer"]
+    names["order_date"] = ORDER_DATE_COLUMN
+    return names
+
+
+def keep_needed_columns(frame):
+    """Keeps only the needed columns (renamed to the standard names).
+    All the other columns of the sheet are thrown away."""
+    rename = {}
+    for key, standard in needed_names().items():
+        options = {squash(n) for n in [standard] + EXTRA_NAMES.get(key, [])}
+        for column in frame.columns:
+            if column not in rename and squash(column) in options:
+                rename[column] = standard
+                break
+    return frame[list(rename)].rename(columns=rename)
+
+
+def read_sheet_frame(input_path):
+    """Reads the planner's sheet. The column names are not always in row 1
+    (row 1 can be a title), so the row that contains most of the needed
+    column names is used. Then only the needed columns are kept."""
+    sheet_names = pd.ExcelFile(input_path).sheet_names
+    use_sheet = SHEET_NAME if SHEET_NAME in sheet_names else sheet_names[0]
+
+    top = pd.read_excel(input_path, sheet_name=use_sheet, header=None, nrows=15)
+    wanted = set()
+    for key, standard in needed_names().items():
+        wanted |= {squash(n) for n in [standard] + EXTRA_NAMES.get(key, [])}
+
+    header_row, best = 0, -1
+    for i in range(len(top)):
+        cells = {squash(v) for v in top.iloc[i] if not pd.isna(v)}
+        score = len(wanted & cells)
+        if score > best:
+            best, header_row = score, i
+
+    frame = pd.read_excel(input_path, sheet_name=use_sheet, header=header_row)
+    frame.columns = [str(c).strip() for c in frame.columns]
+    frame = keep_needed_columns(frame)
+    frame.attrs["header_row"] = header_row
+    return frame
+
+
+def read_input(input_path, exclude_so=None):
+    """Reads the sheet and returns (job_list, warnings, rows_of_other_machines).
+    exclude_so = SO numbers deleted in the dashboard (left out of the plan)."""
+    exclude_so = set(exclude_so or [])
 
     if not Path(input_path).exists():
         raise DataProblem(f"Input file not found: {input_path}")
 
     try:
-        frame = pd.read_excel(input_path, sheet_name=SHEET_NAME)
-    except ValueError:
-        raise DataProblem(
-            f"Could not read the Excel file. Please check that it is an .xlsx file "
-            f"with a sheet called '{SHEET_NAME}'.")
-    frame.columns = [str(c).strip() for c in frame.columns]
+        frame = read_sheet_frame(input_path)
+    except Exception:
+        raise DataProblem("Could not read the Excel file. Please check that it is a valid .xlsx file.")
 
-    missing = [name for name in COLUMNS.values() if name not in frame.columns]
+    required = ("so", "order_type", "reference", "clicks", "machine")
+    missing = [COLUMNS[key] for key in required if COLUMNS[key] not in frame.columns]
     if missing:
         raise DataProblem(
-            f"Sheet '{SHEET_NAME}' has no column called {missing}.\n"
-            f"   Columns found: {list(frame.columns)}\n"
-            f"   Fix: change the names in COLUMNS at the top of run_7k.py."
-        )
-    can_check = CHECK_COLUMNS and all(n in frame.columns for n in CHECK_COLUMNS.values())
+            f"The sheet has no column like {missing}. "
+            f"Needed columns: SO number, reference, order type, total clicks, machine.")
 
+    header_row = frame.attrs.get("header_row", 0)
     table = reference_db.get_map(MACHINE_NAME)   # reference -> material for this machine (planner.db)
     job_list, problems, warnings = [], [], []
-    seen, material_of, not_in_table = set(), {}, set()
+    seen, missing_refs = set(), []
+    machine_counts = Counter()
     other_machine = 0
 
     for index, row in frame.iterrows():
         so = clean_text(row[COLUMNS["so"]])
         if not so:
             continue                                   # empty row
-        if so in exclude_so:                           # NEW
-            continue                                   # NEW: deleted in the dashboard, leave it out
-        if clean_text(row[COLUMNS["machine"]]).upper() != MACHINE_NAME.upper():
+        if squash(so) == squash(COLUMNS["so"]):
+            continue                                   # a heading repeated inside the sheet
+        if so in exclude_so:
+            continue                                   # deleted in the dashboard
+
+        machine_text = clean_text(row[COLUMNS["machine"]])
+        machine_counts[machine_text or "(empty)"] += 1
+        if machine_text.upper() != MACHINE_NAME.upper():
             other_machine += 1
             continue                                   # a different machine
         if so in seen:
@@ -162,7 +229,6 @@ def read_input(input_path, exclude_so=None):                  # NEW: exclude_so
 
         ref = clean_text(row[COLUMNS["reference"]])
         type_text = clean_text(row[COLUMNS["order_type"]]).lower()
-        mat_text = clean_text(row[COLUMNS["material"]]).lower()
         clicks = row[COLUMNS["clicks"]]
 
         row_problems = []
@@ -170,64 +236,56 @@ def read_input(input_path, exclude_so=None):                  # NEW: exclude_so
             row_problems.append(f"SO {so}: reference is empty.")
         if type_text not in ORDER_TYPE_NAMES:
             row_problems.append(f"SO {so}: unknown order type '{type_text}'.")
-        if pd.isna(clicks) or float(clicks) <= 0:
+        try:
+            clicks_ok = (not pd.isna(clicks)) and float(clicks) > 0
+        except (TypeError, ValueError):
+            clicks_ok = False
+        if not clicks_ok:
             row_problems.append(f"SO {so}: TOTAL CLICKS must be more than 0, found '{clicks}'.")
         if row_problems:
             problems += row_problems
             continue
 
-        sheet_material = MATERIAL_NAMES.get(mat_text)
-        if ref in table:                       # the reference table is trusted first
-            material = table[ref]
-            if sheet_material and sheet_material != material:
-                warnings.append(
-                    f"SO {so}: the sheet says {sheet_material.upper()} but the reference "
-                    f"table says {material.upper()} for '{ref}'. The table is used.")
-        elif sheet_material:
-            material = sheet_material
-            if table and ref not in not_in_table:
-                not_in_table.add(ref)
-                warnings.append(f"Reference '{ref}' is not in the reference table yet. "
-                                f"The sheet's value ({material.upper()}) is used. Please add it.")
-        else:
-            problems.append(f"SO {so}: material is empty or not understood ('{mat_text}') "
-                            f"and reference '{ref}' is not in the reference table.")
+        # The material comes from the References tab (planner.db)
+        material = table.get(ref)
+        if material is None:
+            if ref not in missing_refs:
+                missing_refs.append(ref)
             continue
-        if ref in material_of and material_of[ref] != material:
-            problems.append(f"Reference '{ref}' is COATED in one row and UNCOATED in another (SO {so}).")
-            continue
-        material_of[ref] = material
 
         # The sheet's clicks are not whole numbers (for example 48.19).
         # The model needs whole clicks, so we round UP (safe side).
         clicks_whole = math.ceil(float(clicks) - 1e-9)
 
-        if can_check:
-            try:
-                expected = (float(row[CHECK_COLUMNS["quantity"]]) /
-                            float(row[CHECK_COLUMNS["up_plan"]]) *
-                            float(row[CHECK_COLUMNS["colours"]]))
-                if abs(expected - float(clicks)) > 1:
-                    warnings.append(
-                        f"SO {so}: TOTAL CLICKS in the sheet is {float(clicks):,.0f}, but "
-                        f"Quantity / UP PLAN x COLOURS gives {expected:,.0f}. "
-                        f"The sheet value is used. Please check this cell.")
-            except (TypeError, ValueError, ZeroDivisionError):
-                pass
-
         customer = ""
         if OPTIONAL_COLUMNS["customer"] in frame.columns:
             customer = clean_text(row[OPTIONAL_COLUMNS["customer"]])
+
+        order_date = ""
+        if ORDER_DATE_COLUMN in frame.columns and not pd.isna(row[ORDER_DATE_COLUMN]):
+            try:
+                order_date = pd.to_datetime(row[ORDER_DATE_COLUMN]).date().isoformat()
+            except Exception:
+                order_date = ""
 
         job_list.append({
             "so": so, "reference": ref, "customer": customer,
             "order_type": ORDER_TYPE_NAMES[type_text],
             "clicks": clicks_whole, "material": material,
-            "excel_row": index + 2,                    # row number in Excel
+            "order_date": order_date,
+            "excel_row": index + 2 + header_row,       # row number in Excel (command line only)
         })
 
+    summary = ", ".join(f"{name} {count}" for name, count in machine_counts.most_common())
+    warnings.insert(0, f"Machines found in the sheet: {summary}. Only {MACHINE_NAME} rows are planned.")
+
+    if missing_refs:
+        problems.append(
+            f"{len(missing_refs)} reference(s) are not in the References tab yet. "
+            f"Add them there (machine {MACHINE_NAME}, coated or uncoated), "
+            f"then press Run planner again:\n   " + "\n   ".join(missing_refs))
     if problems:
-        raise DataProblem("Please fix these rows in the Excel file:\n   " + "\n   ".join(problems))
+        raise DataProblem("Please fix these rows:\n   " + "\n   ".join(problems))
     if not job_list:
         raise DataProblem(f"No rows with MACHINE = {MACHINE_NAME} found.")
     return job_list, warnings, other_machine
@@ -252,7 +310,7 @@ def greedy_hint(job_list, horizon):
 
 
 def make_facts(job_list, last_material, horizon):
-    lines = [f"horizon({horizon}).", f"capacity({CAPACITY_PER_DAY}).",
+    lines = [f"horizon({horizon}).", f"capacity({CAPACITY_PER_DAY // CLICK_UNIT}).",
              f"last_material({last_material})."]
     for so, day in greedy_hint(job_list, horizon).items():
         lines.append(f'hint("{so}",{day}).')
@@ -264,7 +322,7 @@ def make_facts(job_list, last_material, horizon):
     for j in job_list:
         lines.append(f'job("{j["so"]}").')
         lines.append(f'job_ref("{j["so"]}","{j["reference"]}").')
-        lines.append(f'clicks("{j["so"]}",{j["clicks"]}).')
+        lines.append(f'clicks("{j["so"]}",{math.ceil(j["clicks"] / CLICK_UNIT)}).')
         lines.append(f'order_type("{j["so"]}",{j["order_type"]}).')
         if j["reference"] not in refs_done:
             lines.append(f'ref_material("{j["reference"]}",{j["material"]}).')
@@ -276,7 +334,9 @@ def solve(facts, limit):
     ctl = clingo.Control(["--opt-mode=opt", "--heuristic=Domain"])
     ctl.load(str(RULES_FILE))
     ctl.add("base", [], facts)
+    started = time.time()
     ctl.ground([("base", [])])
+    print(f"Grounding took {time.time() - started:.1f} s", flush=True)
 
     best = {"atoms": None}
 
@@ -371,7 +431,7 @@ def count_changes(atoms):
 
 
 # =====================================================================
-# STEP 5:  WRITE THE RESULT INTO EXCEL
+# STEP 5:  WRITE THE RESULT INTO EXCEL  (command line only)
 # =====================================================================
 
 HEAD_FONT = Font(name="Arial", bold=True, color="463C2D")
@@ -410,18 +470,24 @@ def save_excel(input_path, output_path, start, job_list, big, atoms, horizon, pl
     position = {r[3]: (r[0], r[2], r[9]) for r in plan_rows}      # SO -> day, order, shift
 
     wb = load_workbook(input_path)
-    ws = wb[SHEET_NAME]
-    header = {str(c.value).strip(): c.column for c in ws[1] if c.value is not None}
+    ws = wb[SHEET_NAME] if SHEET_NAME in wb.sheetnames else wb.worksheets[0]
+    # The heading row is the row that holds the SO heading (row 1 may be a title)
+    head_row = 1
+    for r in range(1, 16):
+        if any(squash(c.value) == squash(COLUMNS["so"]) for c in ws[r] if c.value is not None):
+            head_row = r
+            break
+    header = {str(c.value).strip(): c.column for c in ws[head_row] if c.value is not None}
     print_col = header.get(COLUMNS["print_date"]) or ws.max_column + 1
     if COLUMNS["print_date"] not in header:
-        ws.cell(1, print_col, COLUMNS["print_date"])
+        ws.cell(head_row, print_col, COLUMNS["print_date"])
 
     first_new = ws.max_column + 1
     for offset, name in enumerate(["PLAN DAY", "PRINT ORDER IN DAY", "7-K SHIFT"]):
-        cell = ws.cell(1, first_new + offset, name)
-        cell._style = copy(ws.cell(1, print_col)._style)
+        cell = ws.cell(head_row, first_new + offset, name)
+        cell._style = copy(ws.cell(head_row, print_col)._style)
         ws.column_dimensions[cell.column_letter].width = 20
-    ws.column_dimensions[ws.cell(1, print_col).column_letter].width = 16
+    ws.column_dimensions[ws.cell(head_row, print_col).column_letter].width = 16
 
     for j in job_list:
         r = j["excel_row"]
@@ -453,7 +519,7 @@ def save_excel(input_path, output_path, start, job_list, big, atoms, horizon, pl
 # =====================================================================
 
 def compute_plan(input_path=None, last_material=None, start_date=None, time_limit=None,
-                 exclude_so=None):                                # NEW: exclude_so
+                 exclude_so=None):
     """Runs the whole 7-K planning and returns the answer as a dictionary.
     exclude_so = SO numbers that were deleted in the dashboard (left out of the plan).
     Raises DataProblem with a clear message if the data cannot be used."""
@@ -464,7 +530,7 @@ def compute_plan(input_path=None, last_material=None, start_date=None, time_limi
     start = start_date or START_DATE
     limit = time_limit or TIME_LIMIT_SECONDS
 
-    job_list, warnings, other_machine = read_input(input_path, exclude_so)   # NEW: exclude_so
+    job_list, warnings, other_machine = read_input(input_path, exclude_so)
 
     big = [j for j in job_list if j["clicks"] > CAPACITY_PER_DAY]
     normal_jobs = [j for j in job_list if j["clicks"] <= CAPACITY_PER_DAY]
@@ -487,6 +553,7 @@ def compute_plan(input_path=None, last_material=None, start_date=None, time_limi
     def record(job, status, row=None):
         return {
             "so": job["so"], "reference": job["reference"], "customer": job["customer"],
+            "order_date": job.get("order_date", ""),
             "order_type": label(job), "material": job["material"].upper(),
             "clicks": job["clicks"], "machine": MACHINE_NAME, "status": status,
             "plan_day": row[0] if row else None,

@@ -10,10 +10,13 @@ The dashboard talks to it through these addresses:
                               (optional form fields: file, last_material, start_date,
                                exclude_so = a JSON list of SO numbers to leave out)
   GET  /api/plan/latest    -> the last plan that was made (no new run)
+  GET  /api/plan/source    -> which Excel sheet the planner is using (the last one uploaded)
 """
 
 import inspect
 import json
+import os
+import shutil
 import tempfile
 import threading
 from datetime import date, datetime
@@ -28,6 +31,12 @@ import sm_import
 
 BASE_DIR = Path(__file__).parent
 LATEST_FILE = BASE_DIR / "last_plan.json"
+
+# The last Excel sheet the planner uploaded is kept here, so the plan can be run again
+# (for example after deleting a job) without uploading the sheet again.
+DATA_DIR = BASE_DIR / "data"
+SOURCE_FILE = DATA_DIR / "last_upload.xlsx"
+SOURCE_INFO = DATA_DIR / "last_upload.json"
 
 app = Flask(__name__)
 busy = threading.Lock()          # only one plan is made at a time
@@ -159,6 +168,13 @@ def import_sm_sheet():
     return jsonify(result)
 
 
+@app.route("/api/plan/source")
+def plan_source():
+    if SOURCE_FILE.exists() and SOURCE_INFO.exists():
+        return jsonify({"has_file": True, **json.loads(SOURCE_INFO.read_text(encoding="utf-8"))})
+    return jsonify({"has_file": False})
+
+
 @app.route("/api/plan/latest")
 def latest_plan():
     if not LATEST_FILE.exists():
@@ -173,16 +189,26 @@ def make_plan():
 
     if not busy.acquire(blocking=False):
         return jsonify({"error": "A plan is already being made. Please wait."}), 409
+    temp_path = None
     try:
-        # 1. Which Excel file? The uploaded one, or Inputs.xlsx in this folder.
+        # 1. Which Excel file? The one uploaded now, else the last one uploaded.
+        #    (Inputs.xlsx in this folder is only used if nothing was ever uploaded.)
         upload = request.files.get("file")
-        if upload and upload.filename:
+        new_upload = bool(upload and upload.filename)
+        if new_upload:
             temp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
             upload.save(temp.name)
             temp.close()
-            input_path = Path(temp.name)
+            temp_path = Path(temp.name)
+            input_path, source_name = temp_path, upload.filename
+        elif SOURCE_FILE.exists():
+            input_path = SOURCE_FILE
+            info = json.loads(SOURCE_INFO.read_text(encoding="utf-8")) if SOURCE_INFO.exists() else {}
+            source_name = info.get("filename", SOURCE_FILE.name)
+        elif run_7k.INPUT_FILE.exists():
+            input_path, source_name = run_7k.INPUT_FILE, run_7k.INPUT_FILE.name
         else:
-            input_path = run_7k.INPUT_FILE
+            return jsonify({"error": "Please upload the planner's Excel sheet first."}), 400
 
         # 2. Optional settings from the dashboard
         last_material = request.form.get("last_material") or None
@@ -221,10 +247,26 @@ def make_plan():
             )
         result.setdefault("meta", {})["jobs_excluded"] = len(options.get("exclude_so", []))
 
+        # The upload worked, so it becomes the sheet the planner keeps using
+        if new_upload:
+            DATA_DIR.mkdir(exist_ok=True)
+            shutil.copyfile(temp_path, SOURCE_FILE)
+            stamp = datetime.now().isoformat(timespec="seconds")
+            SOURCE_INFO.write_text(json.dumps({"filename": source_name, "uploaded_at": stamp}),
+                                   encoding="utf-8")
+        info = json.loads(SOURCE_INFO.read_text(encoding="utf-8")) if SOURCE_INFO.exists() else {}
+        result["meta"]["source_file"] = source_name
+        result["meta"]["source_uploaded_at"] = info.get("uploaded_at") if input_path != run_7k.INPUT_FILE else None
+
         result.pop("_internal", None)               # not needed by the dashboard
         LATEST_FILE.write_text(json.dumps(result, indent=2), encoding="utf-8")
         return jsonify(result)
     finally:
+        if temp_path is not None:
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
         busy.release()
 
 

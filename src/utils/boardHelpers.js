@@ -1,5 +1,7 @@
 import { addDays, daysBetween, isSunday } from "./calendarHelpers"
 
+const CLICKS_PER_SHIFT = 40000
+
 function nameOf(block) {
   return block.kind === "job" ? `SO ${block.soNumber}` : block.label.toLowerCase()
 }
@@ -12,13 +14,13 @@ export function buildBoard({ orders, details, lockedPrinting, machineDowntime, w
   const allBlocks = []
   let firstDate = ""
 
-  // 1. One box for every step of every order, and one box for every machine breakdown
+  // 1. One box for every step of every order and one box for every machine breakdown
   orders.forEach((order) => {
     const steps = details[order.soNumber]?.steps ?? []
 
     steps.forEach((step) => {
       allBlocks.push({
-        id: `job-${order.soNumber}-${step.id}`,
+        id: `${order.planned ? "planned" : "job"}-${order.soNumber}-${step.id}`,
         kind: "job",
         soNumber: order.soNumber,
         stepId: step.id,
@@ -26,8 +28,17 @@ export function buildBoard({ orders, details, lockedPrinting, machineDowntime, w
         stepName: step.name,
         machine: step.machine,
         outside: step.outside,
+        planned: Boolean(order.planned || step.planned),
+        reference: step.reference ?? order.reference,
+        clicks: step.clicks,
+        shift: step.shift,
+        orderInDay: step.orderInDay,
+        startClicksInDay: step.startClicksInDay,
+        endClicksInDay: step.endClicksInDay,
+        startOffsetSlots: step.startOffsetSlots,
+        durationSlots: step.durationSlots,
         label: `${order.soNumber} ${order.customer}`,
-        locked: step.type === "printing" && lockedSet.has(order.soNumber),
+        locked: (step.type === "printing" && lockedSet.has(order.soNumber)) || Boolean(step.locked),
         start: step.start,
         end: step.end,
       })
@@ -64,15 +75,14 @@ export function buildBoard({ orders, details, lockedPrinting, machineDowntime, w
     if (firstDate === "" || block.start.date < firstDate) firstDate = block.start.date
   })
 
-  // 2. The window: it starts on the chosen day (or on the first planned day) and lasts a number of days
+  // 2. Start on the chosen day (or first planned day) and show the requested number of days.
   const start = windowStart || firstDate
   const end = addDays(start, windowDays - 1)
 
-  // Only the boxes that touch the window are drawn
+  // Only draw boxes that touch this window.
   const inWindow = allBlocks.filter((block) => block.start.date <= end && block.end.date >= start)
 
-  // 3. The days to show. A box that starts before the window or ends after it is shown whole,
-  //    so the window grows a little. Sundays are hidden, unless a box starts or ends on one.
+  // 3. Find the days to show. Sundays are hidden unless a box uses one.
   const usedDates = new Set()
   inWindow.forEach((block) => {
     usedDates.add(block.start.date)
@@ -89,15 +99,41 @@ export function buildBoard({ orders, details, lockedPrinting, machineDowntime, w
   const days = daysBetween(rangeStart, rangeEnd).filter((day) => !isSunday(day) || usedDates.has(day))
   const dayIndex = new Map(days.map((day, index) => [day, index]))
 
-  // 4. Give every box its first and last seat number
-  const blocks = inWindow.map((block) => ({
-    ...block,
-    startSlot: dayIndex.get(block.start.date) * 2 + (block.start.shift === "A" ? 0 : 1),
-    endSlot: dayIndex.get(block.end.date) * 2 + (block.end.shift === "A" ? 0 : 1),
-  }))
+  // 4. Calculate display positions and exact times used for clash checks.
+  const blocks = inWindow.map((block) => {
+    const dayStartSlot = dayIndex.get(block.start.date) * 2
+    const startSlot = dayStartSlot + (block.start.shift === "A" ? 0 : 1)
+    const endSlot = dayIndex.get(block.end.date) * 2 + (block.end.shift === "A" ? 0 : 1)
+    const hasExactLength =
+      block.planned &&
+      Number.isFinite(block.startOffsetSlots) &&
+      Number.isFinite(block.durationSlots)
+    const hasExactClicks =
+      block.planned &&
+      Number.isFinite(block.startClicksInDay) &&
+      Number.isFinite(block.endClicksInDay)
+    const positionStart = hasExactLength ? dayStartSlot + block.startOffsetSlots : startSlot
+    const durationSlots = hasExactLength ? block.durationSlots : endSlot - startSlot + 1
+    const clashStart = hasExactClicks
+      ? dayStartSlot * CLICKS_PER_SHIFT + block.startClicksInDay
+      : startSlot * CLICKS_PER_SHIFT
+    const clashEnd = hasExactClicks
+      ? dayStartSlot * CLICKS_PER_SHIFT + block.endClicksInDay
+      : (endSlot + 1) * CLICKS_PER_SHIFT
 
-  // 5. Find boxes that share a machine and overlap in time. Machine by machine, so it stays fast.
-  //    Jobs printed outside are skipped: they do not use a machine of ours.
+    return {
+      ...block,
+      startSlot,
+      endSlot,
+      positionStart,
+      durationSlots,
+      clashStart,
+      clashEnd,
+    }
+  })
+
+  // 5. Find boxes that overlap on the same machine.
+  //    Jobs printed outside do not use one of our machines.
   const byMachine = new Map()
   blocks.forEach((block) => {
     if (block.outside) return
@@ -109,12 +145,12 @@ export function buildBoard({ orders, details, lockedPrinting, machineDowntime, w
   const messages = []
 
   byMachine.forEach((list, machine) => {
-    list.sort((a, b) => a.startSlot - b.startSlot)
+    list.sort((a, b) => a.clashStart - b.clashStart)
 
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
-        // The list is sorted, so once a box starts after this one ends, no later box can overlap it
-        if (list[j].startSlot > list[i].endSlot) break
+        // The list is sorted, so later boxes cannot overlap after this end time.
+        if (list[j].clashStart >= list[i].clashEnd) break
 
         conflictIds.add(list[i].id)
         conflictIds.add(list[j].id)

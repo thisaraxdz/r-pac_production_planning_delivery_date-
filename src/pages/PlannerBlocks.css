@@ -323,3 +323,13 @@
   font-size: 13px;
   font-weight: 600;
 }
+/* Which Excel sheet is in use (under the helper line) */
+.planner-source {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.planner-source b {
+  color: var(--umber);
+}

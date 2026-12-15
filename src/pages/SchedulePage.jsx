@@ -1,17 +1,51 @@
-import { Fragment, useMemo, useRef, useState } from "react"
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router"
 import { finishingGroups, printMachines, stepNames } from "../data/machines"
 import { lockedPrinting } from "../data/boardData"
 import { useSchedule } from "../context/ScheduleContext"
+import { usePlanner } from "../context/PlannerContext"
 import { buildBoard } from "../utils/boardHelpers"
 import { addDays, pointFromSlot } from "../utils/calendarHelpers"
-import { planDowntimeMove, planJobMove } from "../utils/moveHelpers"
+import { planJobMove } from "../utils/moveHelpers"
+import { plannedJobsToBoard } from "../utils/plannedToBoard"
 import { formatDate, todayIso } from "../utils/scheduleHelpers"
 import "./SchedulePage.css"
 import "./BoardControls.css"
 
 // How many days the board shows at a time
 const WINDOW_DAYS = 14
+// Each planned job is a small block. A bigger job gets a taller block: 14 px for a tiny job, up to 34 px.
+function chipHeight(clicks) {
+  const share = Math.min(1, Math.max(0, Number(clicks) || 0) / 20000)
+  return Math.round(14 + 20 * Math.sqrt(share))
+}
+
+// The same reference always gets the same colour: a "hue" (0 to 359 on the colour wheel) and a "light" (lightness in %).
+// Each new reference jumps about 137 degrees around the wheel, and every second one is darker,
+// so references next to each other look clearly different.
+const DEFAULT_CHIP_COLOR = { hue: 210, light: 84 }
+
+function makeReferenceColors(jobs) {
+  const references = [...new Set(jobs.map((job) => job.reference).filter(Boolean))].sort()
+  return new Map(
+    references.map((reference, index) => [
+      reference,
+      { hue: Math.round((index * 137.508) % 360), light: index % 2 === 0 ? 84 : 70 },
+    ])
+  )
+}
+
+// Format the ISO date without adding a timezone shift.
+function formatPlannedDate(isoDate) {
+  if (!isoDate) return ""
+  const [year, month, day] = isoDate.split("-").map(Number)
+  if (!year || !month || !day) return isoDate
+
+  const date = new Date(year, month - 1, day)
+  const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(date)
+  const monthName = new Intl.DateTimeFormat("en-GB", { month: "short" }).format(date)
+  return `${weekday} ${day} ${monthName} ${year}`
+}
 
 function LockIcon() {
   return (
@@ -29,43 +63,221 @@ function barClassName(block, hasClash) {
     name += " job-bar-down"
   } else {
     name += ` job-bar-${block.stepType}`
+    if (block.planned) name += " job-bar-planned"
     if (block.locked) name += " job-bar-locked"
   }
   if (hasClash) name += " job-bar-clash"
   return name
 }
 
+function PlannedInfoPopover({ block, anchorRef, onClose, onToggleLock }) {
+  const popoverRef = useRef(null)
+  const [placement, setPlacement] = useState({ visibility: "hidden" })
+  const details = [
+    ["SO", block.soNumber],
+    ["Reference", block.reference],
+    ["Customer", block.customer],
+    ["Order type", block.orderType],
+    ["Material", block.material],
+    ["Clicks", Number(block.clicks || 0).toLocaleString()],
+    ["Machine", block.machine],
+    ["Plan date", formatPlannedDate(block.planDate)],
+    block.acceptedDate && block.acceptedDate !== block.planDate
+      ? ["Accepted date", formatPlannedDate(block.acceptedDate)]
+      : null,
+    ["Status", block.status],
+    ["Shift", block.shift],
+    ["Locked", block.locked ? "Yes" : "No"],
+  ]
+
+  useLayoutEffect(() => {
+    const popover = popoverRef.current
+    const anchor = anchorRef.current
+    if (!popover || !anchor) return undefined
+
+    function placePopover() {
+      const board = popover.closest(".board-card")
+      const scrollArea = popover.closest(".board-scroll")
+      if (!board || !scrollArea) return
+
+      const boardRect = board.getBoundingClientRect()
+      const scrollRect = scrollArea.getBoundingClientRect()
+      const anchorRect = anchor.getBoundingClientRect()
+      const topEdge = Math.max(boardRect.top, scrollRect.top, 8)
+      const bottomEdge = Math.min(boardRect.bottom, scrollRect.bottom, window.innerHeight - 8)
+      const leftEdge = Math.max(boardRect.left, scrollRect.left, 8)
+      const rightEdge = Math.min(boardRect.right, scrollRect.right, window.innerWidth - 8)
+      const width = Math.max(0, Math.min(320, rightEdge - leftEdge))
+      const wantedHeight = Math.min(popover.scrollHeight, window.innerHeight * 0.55, 380)
+      const roomAbove = Math.max(0, anchorRect.top - topEdge - 8)
+      const roomBelow = Math.max(0, bottomEdge - anchorRect.bottom - 8)
+      const openAbove = roomBelow < wantedHeight && roomAbove > roomBelow
+      const room = openAbove ? roomAbove : roomBelow
+      const height = Math.min(wantedHeight, room)
+      const left = Math.min(Math.max(anchorRect.left, leftEdge), rightEdge - width)
+      const requestedTop = openAbove
+        ? anchorRect.top - height - 8
+        : anchorRect.bottom + 8
+      const top = Math.min(Math.max(requestedTop, topEdge), bottomEdge - height)
+
+      setPlacement({ position: "fixed", left, top, width, maxHeight: height, visibility: "visible" })
+    }
+
+    placePopover()
+    window.addEventListener("resize", placePopover)
+    window.addEventListener("scroll", placePopover, true)
+    return () => {
+      window.removeEventListener("resize", placePopover)
+      window.removeEventListener("scroll", placePopover, true)
+    }
+  }, [anchorRef, block.soNumber])
+
+  return (
+    <div
+      ref={popoverRef}
+      className="planned-popover planned-info-popover"
+      style={placement}
+      role="dialog"
+      aria-label={`Planned job ${block.soNumber} details`}
+    >
+      <button className="planned-popover-close" type="button" onClick={onClose} aria-label="Close job details">
+        ×
+      </button>
+      <b>Planned job details</b>
+      <dl className="planned-detail-list">
+        {details.filter(Boolean).map(([label, value]) => (
+          <Fragment key={label}>
+            <dt>{label}</dt>
+            <dd>{value || "—"}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {onToggleLock && (
+        <button
+          type="button"
+          className="planned-lock-button"
+          onClick={() => onToggleLock(block.soNumber, !block.locked)}
+        >
+          <LockIcon />
+          {block.locked ? "Unlock this job" : "Lock this job"}
+        </button>
+      )}
+      <Link className="planned-profile-link" to={`/planner/jobs/${encodeURIComponent(block.soNumber)}`}>
+        Open job profile
+      </Link>
+    </div>
+  )
+}
+
+// One small coloured block for a planned job. It sits inside the shift where the job starts.
+// Mouse over it: a small bubble shows the SO number and customer. Click it: all the details.
+function PlannedChip({ block, color, flip, hasClash, onToggleLock, onDragStart, onDragEnd }) {
+  const [hover, setHover] = useState(false)
+  const [open, setOpen] = useState(false)
+  const anchorRef = useRef(null)
+
+  // A click anywhere else closes the details
+  useEffect(() => {
+    if (!open) return undefined
+    function closeOnOutsideClick(event) {
+      if (anchorRef.current && !anchorRef.current.contains(event.target)) setOpen(false)
+    }
+    document.addEventListener("pointerdown", closeOnOutsideClick)
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick)
+  }, [open])
+
+  const events = {
+    onPointerEnter: (event) => {
+      if (event.pointerType === "mouse") setHover(true)
+    },
+    onPointerLeave: (event) => {
+      if (event.pointerType === "mouse") setHover(false)
+    },
+    onFocus: () => setHover(true),
+    onBlur: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setHover(false)
+    },
+    onKeyDown: (event) => {
+      if (event.key === "Escape") {
+        setHover(false)
+        setOpen(false)
+      }
+    },
+  }
+
+  return (
+    <div
+      ref={anchorRef}
+      className={`planned-chip-wrap${block.locked ? " planned-chip-wrap-locked" : ""}`}
+      draggable={!block.locked}
+      onDragStart={
+        block.locked
+          ? undefined
+          : (event) => {
+              setHover(false)
+              setOpen(false)
+              onDragStart(block, event)
+            }
+      }
+      onDragEnd={block.locked ? undefined : onDragEnd}
+      {...events}
+    >
+      <button
+        type="button"
+        className={`job-bar planned-chip${block.locked ? " planned-chip-locked" : ""}${hasClash ? " job-bar-clash" : ""}`}
+        style={{ "--chip-hue": color.hue, "--chip-light": `${color.light}%`, height: `${chipHeight(block.clicks)}px` }}
+        aria-label={`Planned job SO ${block.soNumber}${block.customer ? `, ${block.customer}` : ""}${block.locked ? ", locked" : ""}. Press for details.`}
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        {block.locked && <LockIcon />}
+      </button>
+      {hover && !open && (
+        <span className={flip ? "chip-bubble chip-bubble-left" : "chip-bubble"} role="tooltip">
+          <b>{block.soNumber}</b>
+          <span>{block.customer || "—"}</span>
+        </span>
+      )}
+      {open && (
+        <PlannedInfoPopover
+          block={block}
+          anchorRef={anchorRef}
+          onClose={() => setOpen(false)}
+          onToggleLock={onToggleLock}
+        />
+      )}
+    </div>
+  )
+}
+
 // One box on the board: a job (a link to its SO profile) or a machine breakdown
 function Bar({ block, hasClash, slotCount, onDragStart, onDragEnd }) {
   const position = {
-    left: `${(block.startSlot / slotCount) * 100}%`,
-    width: `${((block.endSlot - block.startSlot + 1) / slotCount) * 100}%`,
+    left: `${(block.positionStart / slotCount) * 100}%`,
+    width: `${(block.durationSlots / slotCount) * 100}%`,
   }
   const className = barClassName(block, hasClash)
 
   if (block.kind === "downtime") {
     return (
-      <div
-        className={className}
-        style={position}
-        title={`${block.label} (drag to move)`}
-        draggable
-        onDragStart={(event) => onDragStart(block, event)}
-        onDragEnd={onDragEnd}
-      >
+      <div className={className} style={position} title={`${block.label} (fixed, cannot be moved)`}>
         <span className="bar-text">{block.label}</span>
       </div>
     )
   }
 
-  const canDrag = !block.locked
+  const canDrag = !block.locked && !block.planned
+  const profilePath = block.planned ? `/planner/jobs/${block.soNumber}` : `/orders/${block.soNumber}`
+  const title = block.planned
+    ? `Planned · ${block.clicks.toLocaleString()} clicks · ${block.label} · ${block.stepName}`
+    : `${block.label} · ${block.stepName}${canDrag ? " (drag to move)" : " (locked)"}`
 
   return (
     <Link
-      to={`/orders/${block.soNumber}`}
+      to={profilePath}
       className={className}
       style={position}
-      title={`${block.label} · ${block.stepName}${canDrag ? " (drag to move)" : " (locked)"}`}
+      title={title}
       draggable={canDrag}
       onDragStart={canDrag ? (event) => onDragStart(block, event) : undefined}
       onDragEnd={canDrag ? onDragEnd : undefined}
@@ -112,24 +324,56 @@ function MachineRow({
   boxes,
   conflictIds,
   slotCount,
+  referenceColors,
   preview,
+  onToggleLock,
   onDragStart,
   onDragEnd,
   onDragOver,
   onDrop,
 }) {
   const rowKey = target.outsideId ?? target.machine
+  // On the 7-K, every planned job is a small block inside the shift where it starts.
+  const plannedCards =
+    target.machine === "7-K" ? boxes.filter((block) => block.planned && block.kind === "job") : []
+  const barBoxes = boxes.filter((block) => !plannedCards.includes(block))
+  const cardsByShift = Array.from({ length: slotCount }, () => [])
+  plannedCards.forEach((block) => {
+    if (cardsByShift[block.startSlot]) cardsByShift[block.startSlot].push(block)
+  })
+  cardsByShift.forEach((list) => list.sort((a, b) => a.clashStart - b.clashStart))
 
   return (
     <div className="board-row">
       <div className="machine-cell machine-name">{target.machine}</div>
       <div
-        className="board-track"
+        className={plannedCards.length > 0 ? "board-track board-track-stacked" : "board-track"}
         style={{ backgroundSize: `${100 / slotCount}% 100%` }}
         onDragOver={(event) => onDragOver(target, event)}
         onDrop={(event) => onDrop(target, event)}
       >
-        {boxes.map((block) => (
+        {plannedCards.length > 0 && (
+          <div className="shift-stacks" style={{ gridTemplateColumns: `repeat(${slotCount}, 1fr)` }}>
+            {cardsByShift.map((list, slot) => (
+              <div className="shift-stack" key={slot}>
+                {list.map((block) => (
+                  <PlannedChip
+                    key={block.id}
+                    block={block}
+                    color={referenceColors?.get(block.reference) ?? DEFAULT_CHIP_COLOR}
+                    flip={slot >= slotCount - 3}
+                    hasClash={conflictIds.has(block.id)}
+                    onToggleLock={onToggleLock}
+                    onDragStart={onDragStart}
+                    onDragEnd={onDragEnd}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {barBoxes.map((block) => (
           <Bar
             key={block.id}
             block={block}
@@ -155,7 +399,47 @@ function MachineRow({
 }
 
 function SchedulePage() {
-  const { details, orders, downtime, saveSteps, moveDowntime } = useSchedule()
+  const { details, orders, downtime, saveSteps } = useSchedule()
+  const { plan, removed = [], edits = {}, saveEdit, clearEdit } = usePlanner()
+  const hasSevenKPlan = plan?.meta?.machine === "7-K" && Array.isArray(plan.jobs)
+  const removedSet = useMemo(() => new Set(removed), [removed])
+  const planJobs = useMemo(
+    () => (plan?.jobs ?? []).filter((job) => !removedSet.has(job.so)),
+    [plan, removedSet]
+  )
+  const plannedJobBySo = useMemo(
+    () => new Map(planJobs.map((job) => [String(job.so), job])),
+    [planJobs]
+  )
+  const plannedBoard = useMemo(() => plannedJobsToBoard(planJobs, edits), [planJobs, edits])
+  const referenceColors = useMemo(() => makeReferenceColors(planJobs), [planJobs])
+  const waitingCount = planJobs.filter((job) => job.status === "waiting").length
+  const needsDecisionCount = planJobs.filter((job) => job.status === "needs_decision").length
+  const pendingSummary = [
+    waitingCount > 0 ? `${waitingCount} waiting` : "",
+    needsDecisionCount > 0 ? `${needsDecisionCount} needs decision` : "",
+  ].filter(Boolean).join(", ")
+  const boardData = useMemo(() => {
+    if (!hasSevenKPlan) return { orders, details }
+
+    // Keep every sample step except printing on the machine with a real plan.
+    const sampleDetails = Object.fromEntries(
+      Object.entries(details).map(([so, order]) => [
+        so,
+        {
+          ...order,
+          steps: (order.steps ?? []).filter(
+            (step) => !(step.type === "printing" && step.machine === "7-K")
+          ),
+        },
+      ])
+    )
+
+    return {
+      orders: [...orders, ...plannedBoard.orders],
+      details: { ...sampleDetails, ...plannedBoard.details },
+    }
+  }, [details, hasSevenKPlan, orders, plannedBoard])
 
   // dragRef remembers which box is being dragged and where it was grabbed
   const dragRef = useRef(null)
@@ -166,18 +450,21 @@ function SchedulePage() {
   // The first day of the window. "" means: start at the first planned job.
   const [windowStart, setWindowStart] = useState("")
 
+  // With a real plan, start the board at its first planned day.
+  const boardWindowStart = windowStart || (hasSevenKPlan ? plannedBoard.firstDate : "")
+
   // The board is rebuilt only when the data or the window changes (not while dragging)
   const board = useMemo(
     () =>
       buildBoard({
-        orders,
-        details,
+        orders: boardData.orders,
+        details: boardData.details,
         lockedPrinting,
         machineDowntime: downtime,
-        windowStart,
+        windowStart: boardWindowStart,
         windowDays: WINDOW_DAYS,
       }),
-    [orders, details, downtime, windowStart]
+    [boardData, downtime, boardWindowStart]
   )
   const { days, blocks, allBlocks, conflictIds, messages } = board
 
@@ -197,7 +484,24 @@ function SchedulePage() {
 
   // The boxes of one machine (jobs and breakdowns), not counting jobs printed outside
   function boxesOf(machine) {
-    return blocks.filter((block) => block.machine === machine && !block.outside)
+    return blocks
+      .filter((block) => block.machine === machine && !block.outside)
+      .map((block) => {
+        const job = block.planned ? plannedJobBySo.get(block.soNumber) : null
+        if (!job) return block
+
+        return {
+          ...block,
+          reference: job.reference ?? block.reference,
+          orderType: job.order_type ?? "",
+          customer: job.customer ?? "",
+          material: job.material ?? "",
+          planDate: job.plan_date ?? "",
+          acceptedDate: edits?.[block.soNumber]?.acceptedDate ?? "",
+          status: job.status ?? "",
+          shift: block.shift ?? job.shift,
+        }
+      })
   }
 
   // A normal machine row accepts boxes for that machine
@@ -213,7 +517,21 @@ function SchedulePage() {
 
   // ---- Drag and drop ----
 
+  // Locks or unlocks a planned job (kept with the planner's other edits)
+  function toggleLock(so, locked) {
+    saveEdit(so, { locked })
+  }
+
   function startDrag(block, event) {
+    // A planned job moves to another DAY. Its shift follows from the clicks.
+    if (block.planned) {
+      dragRef.current = { block, planned: true }
+      event.dataTransfer.effectAllowed = "move"
+      event.dataTransfer.setData("text/plain", block.id)
+      setNotice(null)
+      return
+    }
+
     // Where inside the box did the planner take hold? (counted in shifts)
     const boxRect = event.currentTarget.getBoundingClientRect()
     const trackRect = event.currentTarget.parentElement.getBoundingClientRect()
@@ -232,10 +550,66 @@ function SchedulePage() {
     setPreview(null)
   }
 
+  // Works out what would happen if a PLANNED job were dropped under the mouse now.
+  // Too many clicks on the day, or a machine breakdown, gives a warning but the move is still allowed.
+  function planPlannedMove(block, target, event) {
+    const trackRect = event.currentTarget.getBoundingClientRect()
+    const slotWidth = trackRect.width / slotCount
+    const cursorSlot = Math.floor((event.clientX - trackRect.left) / slotWidth)
+    const dayIndex = Math.min(Math.max(Math.floor(cursorSlot / 2), 0), days.length - 1)
+    const date = days[Math.floor(cursorSlot / 2)]
+    // The shadow covers the whole day (both shifts)
+    const shadow = { shownStart: dayIndex * 2, length: 2 }
+
+    if (target.machine !== "7-K") {
+      return { plan: { ok: false, reason: "A planned job can only be on the 7-K." }, ...shadow }
+    }
+    if (!date) {
+      return { plan: { ok: false, reason: "That is outside the days shown on the board." }, ...shadow }
+    }
+    if (date < todayIso()) {
+      return { plan: { ok: false, reason: "That day is already past." }, ...shadow }
+    }
+    if (date === block.start.date) {
+      return { plan: { ok: true, unchanged: true }, ...shadow }
+    }
+
+    const notes = []
+    const capacity = Number(plan?.meta?.capacity_per_day) || 80000
+    const clicksThatDay = allBlocks
+      .filter(
+        (item) =>
+          item.planned &&
+          item.kind === "job" &&
+          item.machine === "7-K" &&
+          item.start.date === date &&
+          item.id !== block.id
+      )
+      .reduce((total, item) => total + Number(item.clicks || 0), 0)
+    const afterMove = clicksThatDay + Number(block.clicks || 0)
+    if (afterMove > capacity) {
+      notes.push(`${formatDate(date)} will have ${afterMove.toLocaleString()} clicks (the limit is ${capacity.toLocaleString()}).`)
+    }
+    const breakdown = allBlocks.find(
+      (item) =>
+        item.kind === "downtime" &&
+        item.machine === "7-K" &&
+        item.start.date <= date &&
+        item.end.date >= date
+    )
+    if (breakdown) notes.push(`The 7-K is marked "${breakdown.label}" on that day.`)
+
+    return {
+      plan: { ok: true, kind: "planned", soNumber: block.soNumber, date, note: notes.join(" ") },
+      ...shadow,
+    }
+  }
+
   // Works out what would happen if the box were dropped under the mouse now
   function planFor(target, event) {
     const drag = dragRef.current
     if (!drag) return null
+    if (drag.planned) return planPlannedMove(drag.block, target, event)
 
     const { block, grabSlots } = drag
     const length = block.endSlot - block.startSlot + 1
@@ -256,17 +630,14 @@ function SchedulePage() {
     const newStart = pointFromSlot(days, startSlot)
 
     // The move is checked against ALL boxes, also the ones outside the days shown
-    const plan =
-      block.kind === "downtime"
-        ? planDowntimeMove({ block, target, newStart, days, blocks: allBlocks })
-        : planJobMove({
-            block,
-            target,
-            newStart,
-            days,
-            orderSteps: details[block.soNumber].steps,
-            blocks: allBlocks,
-          })
+    const plan = planJobMove({
+      block,
+      target,
+      newStart,
+      days,
+      orderSteps: details[block.soNumber].steps,
+      blocks: allBlocks.filter((item) => !item.planned),
+    })
 
     return { plan, shownStart, length }
   }
@@ -283,6 +654,7 @@ function SchedulePage() {
       length: result.length,
       ok: result.plan.ok,
       reason: result.plan.ok ? "" : result.plan.reason,
+      note: result.plan.ok ? (result.plan.note ?? "") : "",
     }
 
     // Only update when something changed, so the page does not redraw for nothing
@@ -291,7 +663,8 @@ function SchedulePage() {
       current.rowKey === next.rowKey &&
       current.startSlot === next.startSlot &&
       current.ok === next.ok &&
-      current.reason === next.reason
+      current.reason === next.reason &&
+      current.note === next.note
         ? current
         : next
     )
@@ -301,7 +674,6 @@ function SchedulePage() {
     if (!dragRef.current) return
     event.preventDefault()
 
-    const drag = dragRef.current
     const result = planFor(target, event)
     dragRef.current = null
     setPreview(null)
@@ -316,6 +688,21 @@ function SchedulePage() {
     }
     if (plan.unchanged) return
 
+    if (plan.kind === "planned") {
+      // The new day is saved as the planner's accepted date for this job
+      const before = edits[plan.soNumber]
+      saveEdit(plan.soNumber, { acceptedDate: plan.date })
+      setNotice({
+        kind: plan.note ? "warn" : "ok",
+        text: `SO ${plan.soNumber} moved to ${formatDate(plan.date)}.${plan.note ? ` Warning: ${plan.note}` : ""}`,
+        undo: () => {
+          clearEdit(plan.soNumber)
+          if (before) saveEdit(plan.soNumber, before)
+        },
+      })
+      return
+    }
+
     if (plan.kind === "job") {
       const before = details[plan.soNumber]
       saveSteps(plan.soNumber, plan.newSteps)
@@ -323,18 +710,6 @@ function SchedulePage() {
         kind: "ok",
         text: plan.summary,
         undo: () => saveSteps(plan.soNumber, before.steps, before.editedByPlanner ?? false),
-      })
-    } else {
-      const before = {
-        machine: drag.block.machine,
-        start: drag.block.start,
-        end: drag.block.end,
-      }
-      moveDowntime(plan.index, { machine: plan.machine, start: plan.start, end: plan.end })
-      setNotice({
-        kind: "ok",
-        text: plan.summary,
-        undo: () => moveDowntime(plan.index, before),
       })
     }
   }
@@ -348,7 +723,9 @@ function SchedulePage() {
   const dragProps = {
     conflictIds,
     slotCount,
+    referenceColors,
     preview,
+    onToggleLock: toggleLock,
     onDragStart: startDrag,
     onDragEnd: endDrag,
     onDragOver: handleDragOver,
@@ -357,10 +734,17 @@ function SchedulePage() {
 
   const shownMessages = messages.slice(0, 8)
 
+  // The planned references that are on the board now (for the colour key)
+  const windowReferences = [
+    ...new Set(blocks.filter((block) => block.planned && block.reference).map((block) => block.reference)),
+  ].sort()
+
   return (
     <div className="page">
       <h1>Schedule board</h1>
-      <p className="subtitle">Printing and finishing · Sample data</p>
+      <p className="subtitle">
+        {hasSevenKPlan ? "7-K planned · Other machines sample data" : "Printing and finishing · Sample data"}
+      </p>
 
       <div className="board-controls">
         <button className="btn-secondary" type="button" onClick={() => moveWindow(-7)}>
@@ -407,15 +791,34 @@ function SchedulePage() {
         </span>
       </div>
 
+      
+
+      {pendingSummary && <div className="planned-count" role="status">{pendingSummary}</div>}
+
       <div className="move-bar-wrap">
         {preview ? (
-          <div className={preview.ok ? "move-bar move-bar-ok" : "move-bar move-bar-bad"} role="status">
-            {preview.ok ? "Release to move the box here." : preview.reason}
+          <div
+            className={
+              preview.ok ? (preview.note ? "move-bar move-bar-warn" : "move-bar move-bar-ok") : "move-bar move-bar-bad"
+            }
+            role="status"
+          >
+            {preview.ok
+              ? preview.note
+                ? `Warning: ${preview.note} You can still release to move it.`
+                : "Release to move the box here."
+              : preview.reason}
           </div>
         ) : notice ? (
           <div
-            className={notice.kind === "ok" ? "move-bar move-bar-ok" : "move-bar move-bar-bad"}
-            role={notice.kind === "ok" ? "status" : "alert"}
+            className={
+              notice.kind === "ok"
+                ? "move-bar move-bar-ok"
+                : notice.kind === "warn"
+                  ? "move-bar move-bar-warn"
+                  : "move-bar move-bar-bad"
+            }
+            role={notice.kind === "ok" || notice.kind === "warn" ? "status" : "alert"}
           >
             <span>{notice.text}</span>
             <span className="move-bar-actions">
@@ -431,7 +834,7 @@ function SchedulePage() {
           </div>
         ) : (
           <div className="move-bar move-bar-idle">
-            Drag a box to another slot or machine to move it. Click a box to open its order.
+            Drag a sample box to another slot or machine. Drag a planned 7-K block to another day. Click a box to open it.
           </div>
         )}
       </div>

@@ -38,6 +38,7 @@ function PlannerPage() {
     seconds,
     error,
     helperUp,
+    source,
     lastMaterial,
     setLastMaterial,
     startDate,
@@ -54,11 +55,15 @@ function PlannerPage() {
   const [confirm, setConfirm] = useState(null)
   const [notice, setNotice] = useState(null)
   const dialogRef = useRef(null)
+  const fileInputRef = useRef(null)
 
   const meta = plan?.meta ?? {}
   const warnings = plan?.warnings ?? []
   const planDays = plan?.days ?? []
   const proven = Boolean(meta.search_finished)
+
+  // Is there no sheet in the helper yet? (false only when the helper says so)
+  const needsFile = source?.has_file === false
 
   // The jobs that are shown: the deleted ones are left out
   const removedSet = useMemo(() => new Set(removed), [removed])
@@ -90,6 +95,25 @@ function PlannerPage() {
     const timer = setTimeout(() => setNotice(null), 15000)
     return () => clearTimeout(timer)
   }, [notice])
+
+  // ---- Excel upload ----
+
+  function openFilePicker() {
+    if (fileInputRef.current) fileInputRef.current.click()
+  }
+
+  // The planner picked a sheet: upload it and run the plan straight away
+  function handleFileChosen(event) {
+    const file = event.target.files?.[0]
+    event.target.value = "" // so the same file can be picked again later
+    if (file) run(file)
+  }
+
+  // "Run planner" reuses the last sheet. If there is no sheet yet, it asks for one.
+  function handleRun() {
+    if (needsFile) openFilePicker()
+    else run()
+  }
 
   // ---- Selecting ----
 
@@ -154,6 +178,8 @@ function PlannerPage() {
     setNotice({ text: "Undone. The jobs are back." })
   }
 
+  const skipped = Number(meta.rows_skipped_other_machines)
+
   return (
     <div className="page">
       <h1>Planner</h1>
@@ -181,7 +207,24 @@ function PlannerPage() {
                 onChange={(event) => setStartDate(event.target.value)}
               />
             </label>
-            <button className="btn-primary" type="button" onClick={run} disabled={running}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx"
+              hidden
+              onChange={handleFileChosen}
+              aria-label="Choose the planner's Excel sheet"
+            />
+            <button
+              className="btn-secondary"
+              type="button"
+              onClick={openFilePicker}
+              disabled={running}
+              title="Choose a new Excel sheet. The plan runs right after."
+            >
+              Upload Excel
+            </button>
+            <button className="btn-primary" type="button" onClick={handleRun} disabled={running}>
               {running ? "Planning..." : "Run planner"}
             </button>
           </div>
@@ -202,6 +245,20 @@ function PlannerPage() {
           {helperUp === false && "The planner helper is not running. Start it with: py planner_api.py"}
         </p>
 
+        {/* Which sheet is in use */}
+        {helperUp !== false && (
+          <p className="planner-source">
+            {needsFile ? (
+              "Upload the planner's Excel sheet to start."
+            ) : source?.has_file ? (
+              <>
+                Sheet in use: <b>{source.filename || "uploaded sheet"}</b>
+                {source.uploaded_at && <> (uploaded {formatMade(source.uploaded_at)})</>}
+              </>
+            ) : null}
+          </p>
+        )}
+
         {running && (
           <div className="planner-running" role="status">
             Planning... please wait ({seconds} s). This can take up to a minute.
@@ -214,7 +271,7 @@ function PlannerPage() {
           </div>
         )}
 
-        {!plan && !running && !error && (
+        {!plan && !running && !error && !needsFile && (
           <p className="planner-empty">There is no plan yet. Press Run planner.</p>
         )}
 
@@ -236,6 +293,13 @@ function PlannerPage() {
               {meta.start_date ? formatDate(meta.start_date) : ""}. Last material on the 7-K:{" "}
               {titleCase(meta.last_material)}.
             </p>
+
+            {Number.isFinite(skipped) && (
+              <p className="planner-made">
+                {skipped.toLocaleString()} row{skipped === 1 ? "" : "s"} of other machines{" "}
+                {skipped === 1 ? "was" : "were"} skipped. Only the 7-K rows are planned.
+              </p>
+            )}
 
             <div className="planner-facts">
               <div className="planner-fact">

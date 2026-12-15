@@ -217,3 +217,13 @@ export async function importSmSheet(file, machine = null, mode = "preview", opti
     "Could not read the Excel file."
   );
 }
+// The Monte Carlo result (chance of finishing for each job). Returns null if there is none yet.
+export async function getMonteCarlo() {
+  try {
+    const response = await fetch(`${BASE_URL}/api/monte-carlo`);
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}

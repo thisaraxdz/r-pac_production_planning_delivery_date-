@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Link, useParams } from "react-router"
 import { machinesByStep, printMachines, stepNames } from "../data/machines"
 import { usePlanner } from "../context/PlannerContext"
+import { getMonteCarlo } from "../api/plannerApi"
 import { nextSlot } from "../utils/calendarHelpers"
 import { formatDate, todayIso, validateSteps } from "../utils/scheduleHelpers"
 import "./OrderDetailPage.css"
@@ -130,7 +131,18 @@ function PlannerJobPage() {
   }, [choosing])
 
   const job = (plan?.jobs ?? []).find((item) => item.so === so)
+    const [monte, setMonte] = useState(null) // the Monte Carlo result
 
+  // Load the Monte Carlo result (again after each new plan)
+  useEffect(() => {
+    let cancelled = false
+    getMonteCarlo().then((data) => {
+      if (!cancelled) setMonte(data)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [plan])
   if (!job) {
     return (
       <div className="page">
@@ -147,6 +159,9 @@ function PlannerJobPage() {
 
   const edit = edits?.[so] ?? {}
   const info = STATUS_INFO[job.status] ?? { label: job.status, className: "tag-risk" }
+    // The result of this job. It is used only if it belongs to the plan that is shown now.
+  const found = monte?.jobs?.find((item) => item.so === job.so)
+  const chanceInfo = found && found.planned_date === job.plan_date ? found : null
 
   // ---- Dates ----
   const shownIso = edit.acceptedDate || job.plan_date || ""
@@ -453,10 +468,35 @@ function PlannerJobPage() {
         </div>
 
         {/* Dark card on the right: the chance */}
+            {/* Dark card on the right: the chance */}
         <div className="card detail-card chance-card-empty">
           <h2>Chance of finishing by each date</h2>
-          <p className="note">Not calculated yet.</p>
-          <p className="note">The Monte Carlo result will appear here once it is added.</p>
+          {chanceInfo ? (
+            <>
+              <p className="note">
+                {Number(monte.settings.runs).toLocaleString()} simulated runs · assumed machine numbers
+              </p>
+              {chanceInfo.chances.map((item) => (
+                <div className="chance-row" key={item.date}>
+                  <span className={item.recommended ? "chance-label strong" : "chance-label"}>
+                    {formatDate(item.date)}
+                    {item.recommended && (
+                      <>
+                        <br />
+                        (recommended)
+                      </>
+                    )}
+                  </span>
+                  <div className="chance-track">
+                    <div className="chance-fill" style={{ width: `${item.chance}%` }} />
+                  </div>
+                  <span className="chance-value">{item.chance}%</span>
+                </div>
+              ))}
+            </>
+          ) : (
+            <p className="note">Not calculated yet. Press Run planner on the Planner tab.</p>
+          )}
         </div>
       </div>
     </div>

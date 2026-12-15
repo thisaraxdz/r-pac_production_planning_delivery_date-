@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { PlannerContext } from "./PlannerContext"
-import { getLatestPlan, isHelperRunning, runPlanner } from "../api/plannerApi"
+import { getLatestPlan, getPlanSource, isHelperRunning, runPlanner } from "../api/plannerApi"
 import { todayIso } from "../utils/scheduleHelpers"
 
 const STORAGE_KEY = "planner-removed-jobs"
@@ -57,6 +57,7 @@ function PlannerProvider({ children }) {
   const [seconds, setSeconds] = useState(0)
   const [error, setError] = useState("")
   const [helperUp, setHelperUp] = useState(null) // null = checking, true = running, false = not running
+  const [source, setSource] = useState(null) // the sheet the helper holds: { has_file, filename, uploaded_at } (null = unknown)
   const [lastMaterial, setLastMaterial] = useState("uncoated") // "coated" or "uncoated"
   const [startDate, setStartDate] = useState(todayIso())
   const [removed, setRemoved] = useState(loadRemoved) // SO numbers the planner deleted
@@ -80,7 +81,7 @@ function PlannerProvider({ children }) {
     }
   }, [edits])
 
-  // When the app opens: is the helper running? If yes, load the last plan.
+  // When the app opens: is the helper running? If yes, load the sheet info and the last plan.
   useEffect(() => {
     let cancelled = false
 
@@ -89,6 +90,9 @@ function PlannerProvider({ children }) {
       if (cancelled) return
       setHelperUp(up)
       if (!up) return
+
+      const sheet = await getPlanSource()
+      if (!cancelled && sheet) setSource(sheet)
 
       const latest = await getLatestPlan()
       if (cancelled || !latest) return
@@ -133,19 +137,38 @@ function PlannerProvider({ children }) {
     })
   }
 
-  async function run() {
+  // Runs the planner.
+  //   newFile = a sheet the planner just picked. Without it, the helper reuses the last uploaded sheet.
+  async function run(newFile = null) {
     if (running) return
     setError("")
+
+    // No sheet yet and none picked: there is nothing to plan from
+    if (!newFile && source?.has_file === false) {
+      setError("Upload the planner's Excel sheet first.")
+      return
+    }
+
     setSeconds(0)
     setRunning(true)
 
     try {
-      const data = await runPlanner({ lastMaterial, startDate, excludeSo: removed })
+      const data = await runPlanner({ file: newFile, lastMaterial, startDate, excludeSo: removed })
       setPlan(showCoated(data))
       setHelperUp(true)
+      setSource({
+        has_file: true,
+        filename: data.meta?.source_file ?? newFile?.name ?? source?.filename ?? "",
+        uploaded_at: data.meta?.source_uploaded_at ?? source?.uploaded_at ?? null,
+      })
     } catch (problem) {
       setError(problem.message)
-      setHelperUp(await isHelperRunning())
+      const up = await isHelperRunning()
+      setHelperUp(up)
+      if (up) {
+        const sheet = await getPlanSource()
+        if (sheet) setSource(sheet)
+      }
     } finally {
       setRunning(false)
     }
@@ -159,6 +182,7 @@ function PlannerProvider({ children }) {
         seconds,
         error,
         helperUp,
+        source,
         lastMaterial,
         setLastMaterial,
         startDate,

@@ -26,6 +26,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 import reference_db
 import run_7k
+import monte_carlo_7k
 import sm_db
 import sm_import
 
@@ -181,6 +182,12 @@ def latest_plan():
         return jsonify({"error": "No plan has been made yet."}), 404
     return jsonify(json.loads(LATEST_FILE.read_text(encoding="utf-8")))
 
+@app.route("/api/monte-carlo")
+def monte_carlo_latest():
+    file = BASE_DIR / "monte_carlo_7k.json"
+    if not file.exists():
+        return jsonify({"error": "No Monte Carlo result yet."}), 404
+    return jsonify(json.loads(file.read_text(encoding="utf-8")))
 
 @app.route("/api/plan", methods=["POST", "OPTIONS"])
 def make_plan():
@@ -259,7 +266,11 @@ def make_plan():
         result["meta"]["source_uploaded_at"] = info.get("uploaded_at") if input_path != run_7k.INPUT_FILE else None
 
         result.pop("_internal", None)               # not needed by the dashboard
-        LATEST_FILE.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        LATEST_FILE.write_text(json.dumps(result, indent=2), encoding="utf-8")  
+        try:
+            monte_carlo_7k.main()          # makes monte_carlo_7k.json from the new plan
+        except Exception as problem:
+            print("Monte Carlo could not run:", problem)
         return jsonify(result)
     finally:
         if temp_path is not None:

@@ -47,6 +47,7 @@ function PlannerPage() {
     removeJobs,
     restoreJobs,
     run,
+    clearAll,
   } = usePlanner()
 
   const [pages, setPages] = useState({}) // the page number of each machine block
@@ -107,6 +108,13 @@ function PlannerPage() {
     const file = event.target.files?.[0]
     event.target.value = "" // so the same file can be picked again later
     if (file) run(file)
+  }
+
+  // Asks first, then deletes the sheet, the plan and the chances
+  function handleDeleteSheet() {
+    if (window.confirm("Delete the uploaded Excel sheet and the plan? Your References table is not changed.")) {
+      clearAll()
+    }
   }
 
   // "Run planner" reuses the last sheet. If there is no sheet yet, it asks for one.
@@ -224,6 +232,17 @@ function PlannerPage() {
             >
               Upload Excel
             </button>
+            {(source?.has_file || plan) && (
+              <button
+                className="btn-secondary"
+                type="button"
+                onClick={handleDeleteSheet}
+                disabled={running}
+                title="Delete the uploaded sheet and the plan"
+              >
+                Delete sheet
+              </button>
+            )}
             <button className="btn-primary" type="button" onClick={handleRun} disabled={running}>
               {running ? "Planning..." : "Run planner"}
             </button>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { PlannerContext } from "./PlannerContext"
-import { getLatestPlan, getPlanSource, isHelperRunning, runPlanner } from "../api/plannerApi"
+
 import { todayIso } from "../utils/scheduleHelpers"
+import { clearPlanData, getLatestPlan, getPlanSource, isHelperRunning, runPlanner } from "../api/plannerApi"
 
 const STORAGE_KEY = "planner-removed-jobs"
 const EDITS_KEY = "planner-job-edits"
@@ -136,7 +137,20 @@ function PlannerProvider({ children }) {
       return next
     })
   }
-
+  // Deletes the sheet and the plan in the helper, then clears the screen and the saved lists
+  async function clearAll() {
+    if (running) return
+    setError("")
+    try {
+      await clearPlanData()
+      setPlan(null)
+      setSource({ has_file: false })
+      setRemoved([])
+      setEdits({})
+    } catch (problem) {
+      setError(problem.message)
+    }
+  }
   // Runs the planner.
   //   newFile = a sheet the planner just picked. Without it, the helper reuses the last uploaded sheet.
   async function run(newFile = null) {
@@ -194,6 +208,7 @@ function PlannerProvider({ children }) {
         saveEdit,
         clearEdit,
         run,
+        clearAll,
       }}
     >
       {children}

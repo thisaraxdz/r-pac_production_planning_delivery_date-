@@ -29,13 +29,13 @@ SEED = 2026                 # same seed = same answer every time (repeatable)
 CONFIDENCE = 0.90           # "date we are 90% sure about"
 
 SHIFT_CAPACITY = 40000      # planned clicks per shift
-SPEED_LOW, SPEED_MODE, SPEED_HIGH = 0.80, 0.97, 1.05   # share of planned speed
+SPEED_LOW, SPEED_MODE, SPEED_HIGH = 0.80, 1.00, 1.30   # share of 40,000 clicks per shift
+                            # high 1.30 = best real shift (51,904 clicks); low 0.80 is still an assumption
 
-BREAKDOWN_CHANCE = 0.05             # chance of a stoppage in one shift
-BREAKDOWN_LOSS = (0.10, 0.40)       # share of the shift lost when it happens
+BREAKDOWN_CHANCE = 0.02             # about 9 breakdowns in about 480 shifts (HP 7K breakdown log)
+BREAKDOWN_LOSS = (0.45, 0.90, 1.70) # share of a shift lost: low, most likely, high (5.5 h to 20 h of a 12 h shift)
 
-BLANKET_LOSS = (1000, 3000, 6000)   # clicks of time lost: low, most likely, high
-
+BLANKET_LOSS = (1700, 2500, 3300)   # clicks of time lost; 45 min = 2,500 is real, low and high are my guess
 EXTRA_DAYS = 6              # days after the plan, in case jobs run late
 WORKING_SUNDAY = False
 
@@ -59,7 +59,8 @@ def shift_capacity(rng):
     speed = rng.triangular(SPEED_LOW, SPEED_HIGH, SPEED_MODE)
     capacity = SHIFT_CAPACITY * speed
     if rng.random() < BREAKDOWN_CHANCE:
-        capacity *= 1 - rng.uniform(*BREAKDOWN_LOSS)
+                capacity -= speed * SHIFT_CAPACITY * rng.triangular(
+                     BREAKDOWN_LOSS[0], BREAKDOWN_LOSS[2], BREAKDOWN_LOSS[1])
     return capacity
 
 

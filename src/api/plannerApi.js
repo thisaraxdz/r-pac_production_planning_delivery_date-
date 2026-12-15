@@ -227,3 +227,20 @@ export async function getMonteCarlo() {
     return null;
   }
 }
+// Deletes the kept Excel sheet, the last plan and the Monte Carlo result in the helper.
+export async function clearPlanData() {
+  let response;
+  try {
+    response = await fetch(`${BASE_URL}/api/plan/clear`, { method: "POST" });
+  } catch {
+    throw new Error("The planner helper is not running. Start it with: py planner_api.py");
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // the answer has no text
+  }
+  if (!response.ok) throw new Error(data?.error || "Could not delete the sheet.");
+  return data;
+}

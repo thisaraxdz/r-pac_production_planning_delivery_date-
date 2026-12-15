@@ -188,7 +188,25 @@ def monte_carlo_latest():
     if not file.exists():
         return jsonify({"error": "No Monte Carlo result yet."}), 404
     return jsonify(json.loads(file.read_text(encoding="utf-8")))
-
+@app.route("/api/plan/clear", methods=["POST", "OPTIONS"])
+def clear_plan():
+    """Deletes the kept Excel sheet, the last plan and the Monte Carlo result."""
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if not busy.acquire(blocking=False):
+        return jsonify({"error": "A plan is being made. Please wait."}), 409
+    try:
+        for file in (SOURCE_FILE, SOURCE_INFO, LATEST_FILE, BASE_DIR / "monte_carlo_7k.json"):
+            try:
+                file.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return jsonify({"error": f"Could not delete {file.name}. Please close it and try again."}), 500
+        return jsonify({"cleared": True})
+    finally:
+        busy.release()
+        
 @app.route("/api/plan", methods=["POST", "OPTIONS"])
 def make_plan():
     if request.method == "OPTIONS":                 # browser's pre-check
@@ -245,7 +263,8 @@ def make_plan():
                                          **options)
         except run_7k.DataProblem as problem:
             return jsonify({"error": str(problem)}), 400
-
+        except Exception as problem:
+            return jsonify({"error": f"The planner stopped because of: {problem}"}), 500
         # Tell the dashboard what happened with the deleted jobs
         if exclude_so and not knows_exclude:
             result.setdefault("warnings", []).append(

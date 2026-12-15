@@ -57,12 +57,12 @@ ORDER_DATE_COLUMN = "ORDER PLACE DATE"          # optional
 # Other names a needed column may have. To accept one more spelling, add it here.
 EXTRA_NAMES = {
     "so": ["S/O Number", "SO Number", "SO No", "SO"],
-    "reference": ["REFERENCE", "REFERANCE", "REFFERENCE", "REF"],
-    "clicks": ["CLICKS"],
-    "order_type": ["ORDER TYPE"],
-    "machine": [],
-    "customer": [],
-    "order_date": ["ORDER DATE"],
+    "reference": ["REFERENCE", "REFERENCES", "REFERANCE", "REFFERENCE", "REF","References","REFFERANCE"],
+    "clicks": ["CLICKS","TOTAL CLICKS","total clicks","Total Clicks"],
+    "order_type": ["ORDER TYPE","Order Type"],
+    "machine": ["Machines","MACHINE","MACHINES","Machine"],
+    "customer": ["Customer","CUSTOMER"],
+    "order_date": ["ORDER DATE","Order place dates","Order Place Dates"],
 }
 
 # What did the 7-K print last, before this list starts?  "coated" or "uncoated"
@@ -219,7 +219,7 @@ def read_input(input_path, exclude_so=None):
 
         machine_text = clean_text(row[COLUMNS["machine"]])
         machine_counts[machine_text or "(empty)"] += 1
-        if machine_text.upper() != MACHINE_NAME.upper():
+        if squash(machine_text) != squash(MACHINE_NAME):   # "7 - K" and "7-K" are the same
             other_machine += 1
             continue                                   # a different machine
         if so in seen:
@@ -309,26 +309,31 @@ def greedy_hint(job_list, horizon):
     return hint
 
 
+def asp_text(value):
+    """Makes a text safe inside quotes for the ASP solver (a reference can contain a " sign)."""
+    return str(value).replace("\\", "\\\\").replace('"', '\\"')
+
+
 def make_facts(job_list, last_material, horizon):
     lines = [f"horizon({horizon}).", f"capacity({CAPACITY_PER_DAY // CLICK_UNIT}).",
              f"last_material({last_material})."]
     for so, day in greedy_hint(job_list, horizon).items():
-        lines.append(f'hint("{so}",{day}).')
+        lines.append(f'hint("{asp_text(so)}",{day}).')
     for t, level in URGENCY_LEVELS.items():
         lines.append(f"urgency_level({t},{level}).")
     lines += [f"fill_level({FILL_LEVEL}).", f"switch_level({SWITCH_LEVEL}).",
               f"ref_level({REF_LEVEL})."]
     refs_done = set()
     for j in job_list:
-        lines.append(f'job("{j["so"]}").')
-        lines.append(f'job_ref("{j["so"]}","{j["reference"]}").')
-        lines.append(f'clicks("{j["so"]}",{math.ceil(j["clicks"] / CLICK_UNIT)}).')
-        lines.append(f'order_type("{j["so"]}",{j["order_type"]}).')
+        so, ref = asp_text(j["so"]), asp_text(j["reference"])
+        lines.append(f'job("{so}").')
+        lines.append(f'job_ref("{so}","{ref}").')
+        lines.append(f'clicks("{so}",{math.ceil(j["clicks"] / CLICK_UNIT)}).')
+        lines.append(f'order_type("{so}",{j["order_type"]}).')
         if j["reference"] not in refs_done:
-            lines.append(f'ref_material("{j["reference"]}",{j["material"]}).')
+            lines.append(f'ref_material("{ref}",{j["material"]}).')
             refs_done.add(j["reference"])
     return "\n".join(lines)
-
 
 def solve(facts, limit):
     ctl = clingo.Control(["--opt-mode=opt", "--heuristic=Domain"])

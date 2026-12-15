@@ -267,7 +267,7 @@ a.job-bar:hover,
 /* Planned jobs use the same blue as every printing step (the class "job-bar-printing"
    is added to them in SchedulePage.jsx), so no separate colour is needed here. */
 
-/* ---- Planned jobs: one small coloured block for each SO, stacked inside the shift where it starts ---- */
+/* ---- Planned jobs: small boxes in three sizes, in rows inside the shift where the job starts ---- */
 .board-track.board-track-stacked {
   height: auto;
   min-height: 60px;
@@ -278,17 +278,27 @@ a.job-bar:hover,
   display: grid;
 }
 
-.shift-stack {
+/* One shift: the boxes on top, and a small "how full is it" bar at the bottom */
+.shift-cell {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   min-width: 0;
-  padding: 6px;
+  padding: 10px 10px 8px;
 }
 
+/* The boxes sit side by side and go onto the next row when the shift is full */
+.shift-chips {
+  display: flex;
+  flex-flow: row wrap;
+  align-content: flex-start;
+  gap: 5px;
+  flex: 1;
+}
+
+/* The width of each box is set in SchedulePage.jsx (small, medium or large) */
 .planned-chip-wrap {
   position: relative;
-  min-width: 0;
+  flex: 0 0 auto;
 }
 
 .planned-chip-wrap:hover,
@@ -296,19 +306,86 @@ a.job-bar:hover,
   z-index: 30;
 }
 
-/* The colour comes from --chip-hue, which is set for each block in SchedulePage.jsx.
-   The height is also set there, because it depends on the number of clicks. */
+/* The colour comes from --chip-hue, which is set for each box in SchedulePage.jsx. */
 .job-bar.planned-chip {
   position: relative;
   top: auto;
   justify-content: center;
   width: 100%;
+  height: 24px;
   min-height: 0;
-  padding: 0;
-  border-radius: 5px;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: 7px;
   background: hsl(var(--chip-hue) 75% var(--chip-light, 82%));
   border-color: hsl(var(--chip-hue) 55% 42%);
+  box-shadow: none;
+  font-size: 10px;
+  font-weight: 700;
   cursor: inherit;
+}
+
+.chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The little arrow on a job that runs from shift A into shift B (drawn in both shifts) */
+.chip-arrow {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* The "how full" bar of a shift */
+.shift-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.shift-meter-bar {
+  flex: 1;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e8ebef;
+}
+
+.shift-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.shift-meter-ok {
+  background: #4caf7a;
+}
+
+.shift-meter-high {
+  background: #e0a030;
+}
+
+.shift-meter-over {
+  background: #c62828;
+}
+
+.shift-meter-label {
+  min-width: 28px;
+  font-size: 10px;
+  font-weight: 600;
+  text-align: right;
+  color: #6b7280;
+}
+
+/* The drop shadow fills the whole (taller) row of the planned machine */
+.board-track-stacked .drop-preview {
+  top: 0;
+  bottom: 0;
+  height: auto;
 }
 
 /* A block can be dragged to another day unless it is locked */
@@ -328,6 +405,12 @@ a.job-bar:hover,
 .job-bar.planned-chip.planned-chip-locked {
   border-width: 2px;
   border-color: #1b2a55;
+}
+
+.chip-bubble .chip-note {
+  margin-top: 2px;
+  font-size: 11px;
+  opacity: 0.8;
 }
 
 .planned-chip svg {
@@ -402,34 +485,6 @@ html[data-theme="dark"] .job-bar.planned-chip {
   border: 0;
   border-top: 1px solid var(--gold, #d4a72c);
   border-right: 1px solid var(--gold, #d4a72c);
-}
-
-/* The colour key for the 7-K references, under the main legend */
-.reference-legend {
-  margin-top: -8px;
-}
-
-.legend-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: #4b5563;
-}
-
-.swatch.swatch-reference {
-  background: hsl(var(--chip-hue) 75% var(--chip-light, 82%));
-  border-color: hsl(var(--chip-hue) 55% 42%);
-}
-
-html[data-theme="dark"] .swatch.swatch-reference {
-  background: hsl(var(--chip-hue) 40% 32%);
-  border-color: hsl(var(--chip-hue) 55% 62%);
-}
-
-.reference-name {
-  max-width: 260px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .planned-popover {

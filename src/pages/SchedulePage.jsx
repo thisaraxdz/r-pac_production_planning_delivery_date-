@@ -14,10 +14,64 @@ import "./BoardControls.css"
 
 // How many days the board shows at a time
 const WINDOW_DAYS = 14
-// Each planned job is a small block. A bigger job gets a taller block: 14 px for a tiny job, up to 34 px.
-function chipHeight(clicks) {
-  const share = Math.min(1, Math.max(0, Number(clicks) || 0) / 20000)
-  return Math.round(14 + 20 * Math.sqrt(share))
+// One shift holds 40,000 clicks (80,000 a day)
+const CLICKS_PER_SHIFT = 40000
+
+// ---- How the planned jobs look on the 7-K. Change these numbers to adjust them. ----
+// Width of one day on the board, in pixels (a shift is half of it).
+// 288 makes a shift fit exactly 4 small boxes in a row, with a comfortable space around them.
+// (Make it bigger for more space, smaller for a tighter fit. One more small box per row needs about +62.)
+const DAY_MIN_WIDTH = 288
+// Every planned job is a box in one of THREE sizes, so no job is lost and none is huge:
+//   small  (under MEDIUM_CLICKS)         : a small coloured box
+//   medium (MEDIUM_CLICKS or more)       : a wider box that shows the clicks, like "12k"
+//   large  (LARGE_CLICKS or more)        : the widest box, that also shows the clicks, like "62k"
+const MEDIUM_CLICKS = 8000
+const LARGE_CLICKS = 25000
+const CHIP_WIDTH_SMALL = 26
+const CHIP_WIDTH_MEDIUM = 46
+const CHIP_WIDTH_LARGE = 88
+
+function chipTier(clicks) {
+  const value = Number(clicks) || 0
+  if (value >= LARGE_CLICKS) return "large"
+  if (value >= MEDIUM_CLICKS) return "medium"
+  return "small"
+}
+
+function chipWidthOf(tier) {
+  if (tier === "large") return CHIP_WIDTH_LARGE
+  if (tier === "medium") return CHIP_WIDTH_MEDIUM
+  return CHIP_WIDTH_SMALL
+}
+
+// 12,400 becomes "12k"
+function shortClicks(clicks) {
+  const value = Number(clicks) || 0
+  return value >= 1000 ? `${Math.round(value / 1000)}k` : String(value)
+}
+
+// Splits a planned job into one part for each shift it touches (one part, or two when it runs from A into B)
+function chipParts(block) {
+  const spills = block.endSlot > block.startSlot
+  const total = Number(block.clicks) || 0
+  // How many of the job's clicks fall in the first shift, and how many in the next one
+  const firstClicks = spills
+    ? Math.min(total, Math.max(CLICKS_PER_SHIFT - Number(block.startClicksInDay || 0), 1))
+    : total
+  const parts = [
+    { key: block.id, slot: block.startSlot, part: spills ? "first" : "single", clicks: firstClicks },
+  ]
+  if (spills) {
+    // The second part sits in the next shift, because the job runs from the start of that shift
+    parts.push({
+      key: `${block.id}-next-shift`,
+      slot: block.endSlot,
+      part: "second",
+      clicks: Math.max(total - firstClicks, 1),
+    })
+  }
+  return parts
 }
 
 // The same reference always gets the same colour: a "hue" (0 to 359 on the colour wheel) and a "light" (lightness in %).
@@ -169,9 +223,10 @@ function PlannedInfoPopover({ block, anchorRef, onClose, onToggleLock }) {
   )
 }
 
-// One small coloured block for a planned job. It sits inside the shift where the job starts.
+// One small coloured box for a planned job. It sits inside the shift where the job starts.
+// Small box: just the colour. Medium and large boxes: the clicks. The SO number is only in the bubble and the details.
 // Mouse over it: a small bubble shows the SO number and customer. Click it: all the details.
-function PlannedChip({ block, color, flip, hasClash, onToggleLock, onDragStart, onDragEnd }) {
+function PlannedChip({ block, part = "single", partClicks, color, flip, hasClash, onToggleLock, onDragStart, onDragEnd }) {
   const [hover, setHover] = useState(false)
   const [open, setOpen] = useState(false)
   const anchorRef = useRef(null)
@@ -205,10 +260,14 @@ function PlannedChip({ block, color, flip, hasClash, onToggleLock, onDragStart, 
     },
   }
 
+  const tier = chipTier(partClicks ?? block.clicks)
+  const label = tier === "small" ? "" : shortClicks(partClicks ?? block.clicks)
+
   return (
     <div
       ref={anchorRef}
       className={`planned-chip-wrap${block.locked ? " planned-chip-wrap-locked" : ""}`}
+      style={{ width: `${chipWidthOf(tier)}px` }}
       draggable={!block.locked}
       onDragStart={
         block.locked
@@ -225,17 +284,22 @@ function PlannedChip({ block, color, flip, hasClash, onToggleLock, onDragStart, 
       <button
         type="button"
         className={`job-bar planned-chip${block.locked ? " planned-chip-locked" : ""}${hasClash ? " job-bar-clash" : ""}`}
-        style={{ "--chip-hue": color.hue, "--chip-light": `${color.light}%`, height: `${chipHeight(block.clicks)}px` }}
-        aria-label={`Planned job SO ${block.soNumber}${block.customer ? `, ${block.customer}` : ""}${block.locked ? ", locked" : ""}. Press for details.`}
+        style={{ "--chip-hue": color.hue, "--chip-light": `${color.light}%` }}
+        aria-label={`Planned job SO ${block.soNumber}${block.customer ? `, ${block.customer}` : ""}${part !== "single" ? ", runs from shift A into shift B" : ""}${block.locked ? ", locked" : ""}. Press for details.`}
         aria-expanded={open}
         onClick={() => setOpen(true)}
       >
+        {part === "second" && <span className="chip-arrow">←</span>}
         {block.locked && <LockIcon />}
+        {label && <span className="chip-text">{label}</span>}
+        {part === "first" && <span className="chip-arrow">→</span>}
       </button>
       {hover && !open && (
         <span className={flip ? "chip-bubble chip-bubble-left" : "chip-bubble"} role="tooltip">
           <b>{block.soNumber}</b>
           <span>{block.customer || "—"}</span>
+          <span className="chip-note">{Number(block.clicks || 0).toLocaleString()} clicks</span>
+          {part !== "single" && <span className="chip-note">Runs from shift A into shift B</span>}
         </span>
       )}
       {open && (
@@ -246,6 +310,24 @@ function PlannedChip({ block, color, flip, hasClash, onToggleLock, onDragStart, 
           onToggleLock={onToggleLock}
         />
       )}
+    </div>
+  )
+}
+
+// A small bar under the boxes of a shift: how full the shift is (40,000 clicks = full)
+function ShiftMeter({ clicks }) {
+  const percent = Math.round((clicks / CLICKS_PER_SHIFT) * 100)
+  const level = percent > 100 ? "over" : percent >= 85 ? "high" : "ok"
+
+  return (
+    <div
+      className="shift-meter"
+      title={`${Math.round(clicks).toLocaleString()} of ${CLICKS_PER_SHIFT.toLocaleString()} clicks`}
+    >
+      <span className="shift-meter-bar">
+        <span className={`shift-meter-fill shift-meter-${level}`} style={{ width: `${Math.min(100, percent)}%` }} />
+      </span>
+      <span className="shift-meter-label">{percent}%</span>
     </div>
   )
 }
@@ -333,15 +415,17 @@ function MachineRow({
   onDrop,
 }) {
   const rowKey = target.outsideId ?? target.machine
-  // On the 7-K, every planned job is a small block inside the shift where it starts.
+  // On the 7-K, every planned job is a small box inside the shift where it starts.
   const plannedCards =
     target.machine === "7-K" ? boxes.filter((block) => block.planned && block.kind === "job") : []
   const barBoxes = boxes.filter((block) => !plannedCards.includes(block))
   const cardsByShift = Array.from({ length: slotCount }, () => [])
   plannedCards.forEach((block) => {
-    if (cardsByShift[block.startSlot]) cardsByShift[block.startSlot].push(block)
+    chipParts(block).forEach((p) => {
+      if (cardsByShift[p.slot]) cardsByShift[p.slot].push({ ...p, block, order: block.clashStart })
+    })
   })
-  cardsByShift.forEach((list) => list.sort((a, b) => a.clashStart - b.clashStart))
+  cardsByShift.forEach((list) => list.sort((a, b) => a.order - b.order))
 
   return (
     <div className="board-row">
@@ -353,21 +437,26 @@ function MachineRow({
         onDrop={(event) => onDrop(target, event)}
       >
         {plannedCards.length > 0 && (
-          <div className="shift-stacks" style={{ gridTemplateColumns: `repeat(${slotCount}, 1fr)` }}>
+          <div className="shift-stacks" style={{ gridTemplateColumns: `repeat(${slotCount}, minmax(0, 1fr))` }}>
             {cardsByShift.map((list, slot) => (
-              <div className="shift-stack" key={slot}>
-                {list.map((block) => (
-                  <PlannedChip
-                    key={block.id}
-                    block={block}
-                    color={referenceColors?.get(block.reference) ?? DEFAULT_CHIP_COLOR}
-                    flip={slot >= slotCount - 3}
-                    hasClash={conflictIds.has(block.id)}
-                    onToggleLock={onToggleLock}
-                    onDragStart={onDragStart}
-                    onDragEnd={onDragEnd}
-                  />
-                ))}
+              <div className="shift-cell" key={slot}>
+                <div className="shift-chips">
+                  {list.map((item) => (
+                    <PlannedChip
+                      key={item.key}
+                      block={item.block}
+                      part={item.part}
+                      partClicks={item.clicks}
+                      color={referenceColors?.get(item.block.reference) ?? DEFAULT_CHIP_COLOR}
+                      flip={slot >= slotCount - 3}
+                      hasClash={conflictIds.has(item.block.id)}
+                      onToggleLock={onToggleLock}
+                      onDragStart={onDragStart}
+                      onDragEnd={onDragEnd}
+                    />
+                  ))}
+                </div>
+                <ShiftMeter clicks={list.reduce((total, item) => total + item.clicks, 0)} />
               </div>
             ))}
           </div>
@@ -734,11 +823,6 @@ function SchedulePage() {
 
   const shownMessages = messages.slice(0, 8)
 
-  // The planned references that are on the board now (for the colour key)
-  const windowReferences = [
-    ...new Set(blocks.filter((block) => block.planned && block.reference).map((block) => block.reference)),
-  ].sort()
-
   return (
     <div className="page">
       <h1>Schedule board</h1>
@@ -791,8 +875,6 @@ function SchedulePage() {
         </span>
       </div>
 
-      
-
       {pendingSummary && <div className="planned-count" role="status">{pendingSummary}</div>}
 
       <div className="move-bar-wrap">
@@ -834,7 +916,7 @@ function SchedulePage() {
           </div>
         ) : (
           <div className="move-bar move-bar-idle">
-            Drag a sample box to another slot or machine. Drag a planned 7-K block to another day. Click a box to open it.
+            Drag a sample box to another slot or machine. Drag a planned 7-K box to another day. Click a box to open it.
           </div>
         )}
       </div>
@@ -855,7 +937,7 @@ function SchedulePage() {
       )}
 
       <div className="board-scroll">
-        <div className="board-wide" style={{ minWidth: 130 + days.length * 170 }}>
+        <div className="board-wide" style={{ minWidth: 130 + days.length * DAY_MIN_WIDTH }}>
           <section className="board-section">
             <h2 className="board-title">Printing schedule</h2>
             <div className="card board-card">

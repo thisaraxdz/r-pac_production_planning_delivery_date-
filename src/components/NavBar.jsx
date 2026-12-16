@@ -1,16 +1,17 @@
-import { Link, useLocation } from "react-router"
-import { formatLongDate, todayIso } from "../utils/scheduleHelpers"
-import ThemeToggle from "./ThemeToggle"
-import "./NavBar.css"
+import { Link, useLocation } from "react-router";
+import { formatLongDate, todayIso } from "../utils/scheduleHelpers";
+import PaletteToggle from "./PaletteToggle";
+import ThemeToggle from "./ThemeToggle";
+import "./NavBar.css";
 
 function NavBar() {
-  const { pathname } = useLocation()
+  const { pathname } = useLocation();
 
   // The "Delivery dates" tab stays highlighted on the list and on every SO profile
-  const onDeliveryDates = pathname === "/" || pathname.startsWith("/orders")
-  const onPlanner = pathname.startsWith("/planner")
-  const onSchedule = pathname.startsWith("/schedule")
-  const onReferences = pathname.startsWith("/references")
+  const onDeliveryDates = pathname === "/" || pathname.startsWith("/orders");
+  const onPlanner = pathname.startsWith("/planner");
+  const onSchedule = pathname.startsWith("/schedule");
+  const onReferences = pathname.startsWith("/references");
 
   return (
     <>
@@ -18,6 +19,7 @@ function NavBar() {
         <span className="app-title">Delivery Date Dashboard</span>
         <span className="app-header-right">
           <span className="app-date">{formatLongDate(todayIso())}</span>
+          <PaletteToggle />
           <ThemeToggle />
         </span>
       </header>
@@ -26,18 +28,27 @@ function NavBar() {
         <Link to="/" className={onDeliveryDates ? "nav-tab active" : "nav-tab"}>
           Delivery dates
         </Link>
-        <Link to="/planner" className={onPlanner ? "nav-tab active" : "nav-tab"}>
+        <Link
+          to="/planner"
+          className={onPlanner ? "nav-tab active" : "nav-tab"}
+        >
           Planner
         </Link>
-        <Link to="/schedule" className={onSchedule ? "nav-tab active" : "nav-tab"}>
+        <Link
+          to="/schedule"
+          className={onSchedule ? "nav-tab active" : "nav-tab"}
+        >
           Schedule board
         </Link>
-        <Link to="/references" className={onReferences ? "nav-tab active" : "nav-tab"}>
+        <Link
+          to="/references"
+          className={onReferences ? "nav-tab active" : "nav-tab"}
+        >
           References
         </Link>
       </nav>
     </>
-  )
+  );
 }
 
-export default NavBar
+export default NavBar;

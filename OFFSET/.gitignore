@@ -60,3 +60,4 @@ dist-ssr
 ASP/data/
 ASP/planner.db
 ASP/planner_backup_*.db
+ASP/monte_carlo_7k.json

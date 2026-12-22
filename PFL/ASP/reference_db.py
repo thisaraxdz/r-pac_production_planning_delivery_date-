@@ -1,177 +1,194 @@
 """
-reference_db.py  -  the reference table (SQLite file: planner.db)
+reference_db.py  -  PFL references and machines (PostgreSQL database: PFL_Planner)
 
-One row per reference number AND machine. The same reference can be on two
-machines (for example the front on SM-A and the back on the 7-K).
-
-Material is "coated" or "uncoated". It is required for the 7-K (it decides
-the blanket changes) and optional for the other machines.
-The older spellings coded / uncoded are still understood and are stored as
-coated / uncoated.
+A reference is one label design. For each reference we keep:
+brand, front colours, back colours, length (mm), pieces across, and its cutting machine.
+The tables are created automatically the first time this runs.
 """
 
-import shutil
-import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
-from pathlib import Path
+from datetime import date, datetime
+from decimal import Decimal
 
-DB_FILE = Path(__file__).parent / "planner.db"
+import psycopg
+from psycopg.rows import dict_row
 
-DEFAULT_MACHINE = "7-K"              # used when a request does not say the machine
-MATERIAL_REQUIRED_FOR = {"7-K"}      # machines where the material must be given
+from db_config import DB_SETTINGS
 
-SM_MACHINES = {"SM-52"}              # the SM machine (the SM details tables belong to it)
-# SM-A, SM-B and SM-C are not separate machines in the system: which one an
-# order uses is decided later, when the schedule is made. They all mean SM-52.
-MACHINE_ALIASES = {"SM-A": "SM-52", "SM-B": "SM-52", "SM-C": "SM-52"}
+# The cutting machines. To rename or add one, change this list.
+CUTTING_MACHINES = ["C1", "C2", "C3", "C4", "C5", "C6"]
 
-MATERIAL_NAMES = {"coated": "coated", "uncoated": "uncoated",
-                  "coded": "coated", "uncoded": "uncoated"}
+# The printing machines: name, most front colours, most back colours.
+# Written into the database only the first time (later you can edit them in pgAdmin).
+PRINT_MACHINES = [
+    ("R1", 2, 2),
+    ("R2", 2, 1),
+    ("R3", 2, 1),
+    ("R4", 2, 1),
+    ("R5", 2, 1),
+    ("R6", 2, 1),
+    ("R7", 6, 1),
+]
 
-TABLE_SQL = """CREATE TABLE IF NOT EXISTS reference_material (
-                   reference  TEXT NOT NULL,
-                   machine    TEXT NOT NULL,
-                   material   TEXT CHECK (material IS NULL OR material IN ('coated','uncoated')),
-                   updated_at TEXT NOT NULL,
-                   PRIMARY KEY (reference, machine))"""
-
-
-# SM-52: the columns (fields) are NOT fixed. They are copied from the Excel sheet
-# that the planner uploads and stored in the database (see sm_db.py).
-SM_FIELDS_SQL = """CREATE TABLE IF NOT EXISTS sm_fields (
-                       key        TEXT PRIMARY KEY,
-                       label      TEXT NOT NULL,
-                       data_type  TEXT NOT NULL CHECK (data_type IN ('whole_number','number','text')),
-                       required   INTEGER NOT NULL DEFAULT 0,
-                       minimum    REAL,
-                       headings   TEXT NOT NULL DEFAULT '[]',
-                       sort_order INTEGER NOT NULL DEFAULT 0,
-                       active     INTEGER NOT NULL DEFAULT 1)"""
-SM_DETAILS_SQL = """CREATE TABLE IF NOT EXISTS sm_reference_details (
-                        reference  TEXT NOT NULL,
-                        machine    TEXT NOT NULL,
-                        data       TEXT NOT NULL,
-                        updated_at TEXT NOT NULL,
-                        PRIMARY KEY (reference, machine))"""
-
-
-def normal_material(text):
-    """'COATED' -> 'coated', 'Uncoded ' -> 'uncoated', anything else -> None."""
-    return MATERIAL_NAMES.get(str(text).strip().lower())
-
-
-def normal_machine(text):
-    name = str(text or "").strip().upper()
-    return MACHINE_ALIASES.get(name, name)
-
-
-def _upgrade_old_table(conn):
-    """Old table (reference + material only) -> new table with a machine column.
-    Every old row becomes machine 7-K, and coded/uncoded become coated/uncoated."""
-    conn.execute("ALTER TABLE reference_material RENAME TO reference_material_old")
-    conn.execute(TABLE_SQL)
-    for row in conn.execute("SELECT reference, material, updated_at "
-                            "FROM reference_material_old").fetchall():
-        conn.execute("INSERT OR IGNORE INTO reference_material "
-                     "(reference, machine, material, updated_at) VALUES (?, ?, ?, ?)",
-                     (row["reference"], DEFAULT_MACHINE,
-                      MATERIAL_NAMES.get(str(row["material"]).lower()), row["updated_at"]))
-    conn.execute("DROP TABLE reference_material_old")
-    conn.commit()
-
-
-def _merge_old_sm_names(conn):
-    """Rows saved earlier as SM-A / SM-B / SM-C become SM-52 (a row that already
-    exists for SM-52 is kept, the duplicate is dropped)."""
-    for table in ("reference_material", "sm_reference_details"):
-        for old, new in MACHINE_ALIASES.items():
-            conn.execute(f"UPDATE OR IGNORE {table} SET machine = ? WHERE machine = ?", (new, old))
-            conn.execute(f"DELETE FROM {table} WHERE machine = ?", (old,))
+TABLES_SQL = [
+    """CREATE TABLE IF NOT EXISTS machines (
+           machine    TEXT PRIMARY KEY,
+           max_front  INTEGER NOT NULL,
+           max_back   INTEGER NOT NULL,
+           is_spare   BOOLEAN NOT NULL DEFAULT FALSE,
+           active     BOOLEAN NOT NULL DEFAULT TRUE)""",
+    """CREATE TABLE IF NOT EXISTS pfl_references (
+           reference        TEXT PRIMARY KEY,
+           brand            TEXT,
+           front_colours    INTEGER NOT NULL DEFAULT 0,
+           back_colours     INTEGER NOT NULL DEFAULT 0,
+           length_mm        NUMERIC,
+           pieces_across    INTEGER NOT NULL DEFAULT 1,
+           cutting_machine  TEXT,
+           updated_at       TIMESTAMP NOT NULL DEFAULT now())""",
+    """CREATE TABLE IF NOT EXISTS schedule_runs (
+           run_id         SERIAL PRIMARY KEY,
+           created_at     TIMESTAMP NOT NULL DEFAULT now(),
+           start_date     DATE NOT NULL,
+           spare_machine  TEXT,
+           proven_best    BOOLEAN NOT NULL DEFAULT FALSE)""",
+    """CREATE TABLE IF NOT EXISTS schedule_jobs (
+           id             SERIAL PRIMARY KEY,
+           run_id         INTEGER NOT NULL REFERENCES schedule_runs(run_id) ON DELETE CASCADE,
+           so_number      TEXT NOT NULL,
+           reference      TEXT NOT NULL,
+           brand          TEXT,
+           machine        TEXT NOT NULL,
+           start_at       TIMESTAMP NOT NULL,
+           end_at         TIMESTAMP NOT NULL,
+           minutes        INTEGER NOT NULL,
+           delivery_date  DATE)""",
+]
 
 
 @contextmanager
 def session():
-    conn = sqlite3.connect(DB_FILE)
-    conn.row_factory = sqlite3.Row
-    try:
-        columns = [r["name"] for r in conn.execute("PRAGMA table_info(reference_material)")]
-        if columns and "machine" not in columns:
-            _upgrade_old_table(conn)
-        conn.execute(TABLE_SQL)
-        conn.execute(SM_FIELDS_SQL)
-        conn.execute(SM_DETAILS_SQL)
-        _merge_old_sm_names(conn)
+    """Opens the database, saves the changes at the end, and closes it."""
+    with psycopg.connect(**DB_SETTINGS, row_factory=dict_row) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
-def list_references(machine=None):
-    """All rows (or only one machine): [{reference, machine, material, updated_at}]."""
-    sql = "SELECT reference, machine, material, updated_at FROM reference_material"
-    args = ()
-    if machine:
-        sql += " WHERE machine = ?"
-        args = (normal_machine(machine),)
+def setup_tables():
+    """Creates the tables if they are not there yet, and adds the 7 printing machines."""
     with session() as conn:
-        rows = conn.execute(sql + " ORDER BY machine, reference", args).fetchall()
-    return [dict(r) for r in rows]
+        for sql in TABLES_SQL:
+            conn.execute(sql)
+        for name, front, back in PRINT_MACHINES:
+            conn.execute(
+                "INSERT INTO machines (machine, max_front, max_back) VALUES (%s, %s, %s) "
+                "ON CONFLICT (machine) DO NOTHING", (name, front, back))
 
 
-def get_map(machine=DEFAULT_MACHINE):
-    """{reference: material} for one machine (rows without a material are left out).
-    Empty if the database file does not exist yet."""
-    if not DB_FILE.exists():
-        return {}
-    with session() as conn:
-        return {r["reference"]: r["material"] for r in conn.execute(
-            "SELECT reference, material FROM reference_material "
-            "WHERE machine = ? AND material IS NOT NULL", (normal_machine(machine),))}
-
-
-def save_reference(reference, machine=None, material=None):
-    """Adds a reference for a machine, or changes its material. Returns the saved row."""
-    reference = str(reference or "").strip()
-    machine = normal_machine(machine) or DEFAULT_MACHINE
-    material_text = "" if material is None else str(material).strip()
-    material_name = normal_material(material_text) if material_text else None
-
-    if not reference:
-        raise ValueError("The reference number is empty.")
-    if material_text and material_name is None:
-        raise ValueError("Material must be coated or uncoated.")
-    if material_name is None and machine in MATERIAL_REQUIRED_FOR:
-        raise ValueError(f"Material (coated or uncoated) is required for {machine}.")
-
-    stamp = datetime.now().isoformat(timespec="seconds")
-    with session() as conn:
-        conn.execute("""INSERT INTO reference_material (reference, machine, material, updated_at)
-                        VALUES (?, ?, ?, ?)
-                        ON CONFLICT(reference, machine) DO UPDATE SET
-                            material = excluded.material, updated_at = excluded.updated_at""",
-                     (reference, machine, material_name, stamp))
-    return {"reference": reference, "machine": machine,
-            "material": material_name, "updated_at": stamp}
-
-
-def delete_reference(reference, machine=None):
-    """Deletes one reference of one machine. Returns True if it existed."""
-    ref = str(reference or "").strip()
-    mach = normal_machine(machine) or DEFAULT_MACHINE
-    with session() as conn:
-        cursor = conn.execute("DELETE FROM reference_material WHERE reference = ? AND machine = ?",
-                              (ref, mach))
-        conn.execute("DELETE FROM sm_reference_details WHERE reference = ? AND machine = ?",
-                     (ref, mach))                       # the SM numbers go with it
-    return cursor.rowcount > 0
-
-
-def backup_database():
-    """Copies planner.db to planner_backup_<date_time>.db. Returns the file name (or None)."""
-    if not DB_FILE.exists():
+def _clean(row):
+    """Makes a database row safe to send as JSON (numbers and dates become plain values)."""
+    if row is None:
         return None
-    target = DB_FILE.with_name(f"planner_backup_{datetime.now():%Y%m%d_%H%M%S}.db")
-    shutil.copy2(DB_FILE, target)
-    return target.name
+    out = {}
+    for key, value in row.items():
+        if isinstance(value, Decimal):
+            value = float(value)
+        elif isinstance(value, (datetime, date)):
+            value = value.isoformat()
+        out[key] = value
+    return out
+
+
+# ------------------------------------------------------------------ machines
+
+def list_machines():
+    with session() as conn:
+        rows = conn.execute("SELECT machine, max_front, max_back, is_spare, active "
+                            "FROM machines ORDER BY machine").fetchall()
+    return [_clean(r) for r in rows]
+
+
+def machines_that_fit(front, back):
+    """The active printing machines that can print this many front and back colours."""
+    return [m["machine"] for m in list_machines()
+            if m["active"] and front <= m["max_front"] and back <= m["max_back"]]
+
+
+# ---------------------------------------------------------------- references
+
+def list_references():
+    with session() as conn:
+        rows = conn.execute("SELECT * FROM pfl_references ORDER BY reference").fetchall()
+    return [_clean(r) for r in rows]
+
+
+def _whole_number(value, name):
+    """A whole number from the form. Empty means 0."""
+    text = "" if value is None else str(value).strip()
+    if text == "":
+        return 0
+    try:
+        number = float(text)
+    except ValueError:
+        raise ValueError(f"{name} must be a whole number.")
+    if number < 0 or not number.is_integer():
+        raise ValueError(f"{name} must be a whole number, 0 or more.")
+    return int(number)
+
+
+def save_reference(reference, brand=None, front_colours=0, back_colours=0,
+                   length_mm=None, pieces_across=1, cutting_machine=None):
+    """Adds a reference, or changes it if it already exists. Returns the saved row."""
+    reference = str(reference or "").strip()
+    if not reference:
+        raise ValueError("The reference is empty.")
+
+    front = _whole_number(front_colours, "Front colours")
+    back = _whole_number(back_colours, "Back colours")
+    if front + back == 0:
+        raise ValueError("Please give at least one colour (front or back).")
+    if not machines_that_fit(front, back):
+        raise ValueError(f"No printing machine can print {front} front and {back} back colours.")
+
+    length_text = "" if length_mm is None else str(length_mm).strip()
+    length = None
+    if length_text != "":
+        try:
+            length = float(length_text)
+        except ValueError:
+            raise ValueError("Length must be a number (in mm).")
+        if length <= 0:
+            raise ValueError("Length must be more than 0.")
+
+    pieces = _whole_number(pieces_across, "Pieces across") or 1
+
+    cutting = str(cutting_machine or "").strip().upper() or None
+    if cutting is not None and cutting not in CUTTING_MACHINES:
+        raise ValueError(f"Cutting machine must be one of {', '.join(CUTTING_MACHINES)}.")
+
+    brand = str(brand or "").strip() or None
+
+    with session() as conn:
+        row = conn.execute(
+            """INSERT INTO pfl_references
+                   (reference, brand, front_colours, back_colours, length_mm,
+                    pieces_across, cutting_machine, updated_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, now())
+               ON CONFLICT (reference) DO UPDATE SET
+                   brand = EXCLUDED.brand,
+                   front_colours = EXCLUDED.front_colours,
+                   back_colours = EXCLUDED.back_colours,
+                   length_mm = EXCLUDED.length_mm,
+                   pieces_across = EXCLUDED.pieces_across,
+                   cutting_machine = EXCLUDED.cutting_machine,
+                   updated_at = now()
+               RETURNING *""",
+            (reference, brand, front, back, length, pieces, cutting)).fetchone()
+    return _clean(row)
+
+
+def delete_reference(reference):
+    """Deletes one reference. Returns True if it existed."""
+    with session() as conn:
+        cursor = conn.execute("DELETE FROM pfl_references WHERE reference = %s",
+                              (str(reference or "").strip(),))
+        return cursor.rowcount > 0

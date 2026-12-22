@@ -1,5 +1,5 @@
 // src/api/referencesApi.js
-// Talks to the reference table in the planner helper (planner_api.py -> planner.db).
+// Talks to the PFL helper (planner_api.py) about references and machines.
 
 const BASE_URL = "http://127.0.0.1:5001";
 
@@ -23,26 +23,36 @@ async function request(path, options) {
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
-// All references: [ { reference, machine, material: "coated" | "uncoated" | null, updated_at } ]
+// All references: [ { reference, brand, front_colours, back_colours, length_mm,
+//                     pieces_across, cutting_machine, updated_at } ]
 export async function listReferences() {
-  const data = await request("/api/references");
-  return data?.references ?? [];
+  const data = await request("/api/references")
+  return data?.references ?? []
 }
 
-// Adds a new row, or changes the material of an existing row (the same reference + machine).
-// material: "coated", "uncoated" or null (null is only allowed for machines other than the 7-K)
-export function saveReference(reference, material = null, machine = "7-K") {
+// The printing machines (R1 to R7 with their colour limits) and the cutting machines (C1 to C6)
+export async function getMachines() {
+  const data = await request("/api/machines")
+  return {
+    machines: data?.machines ?? [],
+    cuttingMachines: data?.cutting_machines ?? [],
+  }
+}
+
+// Adds a reference, or changes it if it already exists.
+// item = { reference, brand, front_colours, back_colours, length_mm, pieces_across, cutting_machine }
+export function saveReference(item) {
   return request("/api/references", {
     method: "POST",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ reference, material, machine }),
-  });
+    body: JSON.stringify(item),
+  })
 }
 
-export function deleteReference(reference, machine = "7-K") {
+export function deleteReference(reference) {
   return request("/api/references", {
     method: "DELETE",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ reference, machine }),
-  });
+    body: JSON.stringify({ reference }),
+  })
 }

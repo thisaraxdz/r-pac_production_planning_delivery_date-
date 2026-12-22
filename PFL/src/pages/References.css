@@ -445,3 +445,24 @@
 .ref-import-result > .ref-machines {
   margin-top: 16px;
 }
+/* ---------- PFL references table: column widths ---------- */
+
+.ref-table-pfl .ref-col-num {
+  width: 84px;
+}
+
+.ref-table-pfl .ref-col-fits {
+  width: 130px;
+}
+
+.ref-table-pfl .ref-col-machine {
+  width: 150px;
+}
+
+.ref-table-pfl td {
+  vertical-align: middle;
+}
+
+.ref-table-pfl .ref-input {
+  min-width: 0;
+}

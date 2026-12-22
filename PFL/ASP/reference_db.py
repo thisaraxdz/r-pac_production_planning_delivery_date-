@@ -2,7 +2,7 @@
 reference_db.py  -  PFL references and machines (PostgreSQL database: PFL_Planner)
 
 A reference is one label design. For each reference we keep:
-brand, front colours, back colours, length (mm), pieces across, and its cutting machine.
+brand, front colours, back colours, length (mm), ups, cut type and oven minutes.
 The tables are created automatically the first time this runs.
 """
 
@@ -15,8 +15,8 @@ from psycopg.rows import dict_row
 
 from db_config import DB_SETTINGS
 
-# The cutting machines. To rename or add one, change this list.
-CUTTING_MACHINES = ["C1", "C2", "C3", "C4", "C5", "C6"]
+# The three ways a label can be cut (every reference keeps the same one).
+CUT_TYPES = ["hot", "cool", "sonic"]
 
 # The printing machines: name, most front colours, most back colours.
 # Written into the database only the first time (later you can edit them in pgAdmin).
@@ -38,14 +38,15 @@ TABLES_SQL = [
            is_spare   BOOLEAN NOT NULL DEFAULT FALSE,
            active     BOOLEAN NOT NULL DEFAULT TRUE)""",
     """CREATE TABLE IF NOT EXISTS pfl_references (
-           reference        TEXT PRIMARY KEY,
-           brand            TEXT,
-           front_colours    INTEGER NOT NULL DEFAULT 0,
-           back_colours     INTEGER NOT NULL DEFAULT 0,
-           length_mm        NUMERIC,
-           pieces_across    INTEGER NOT NULL DEFAULT 1,
-           cutting_machine  TEXT,
-           updated_at       TIMESTAMP NOT NULL DEFAULT now())""",
+           reference      TEXT PRIMARY KEY,
+           brand          TEXT,
+           front_colours  INTEGER NOT NULL DEFAULT 0,
+           back_colours   INTEGER NOT NULL DEFAULT 0,
+           length_mm      NUMERIC,
+           ups            INTEGER NOT NULL DEFAULT 1,
+           cut_type       TEXT,
+           oven_minutes   NUMERIC,
+           updated_at     TIMESTAMP NOT NULL DEFAULT now())""",
     """CREATE TABLE IF NOT EXISTS schedule_runs (
            run_id         SERIAL PRIMARY KEY,
            created_at     TIMESTAMP NOT NULL DEFAULT now(),
@@ -135,8 +136,22 @@ def _whole_number(value, name):
     return int(number)
 
 
+def _optional_number(value, name):
+    """A number from the form, or None if the box is empty."""
+    text = "" if value is None else str(value).strip()
+    if text == "":
+        return None
+    try:
+        number = float(text)
+    except ValueError:
+        raise ValueError(f"{name} must be a number.")
+    if number <= 0:
+        raise ValueError(f"{name} must be more than 0.")
+    return number
+
+
 def save_reference(reference, brand=None, front_colours=0, back_colours=0,
-                   length_mm=None, pieces_across=1, cutting_machine=None):
+                   length_mm=None, ups=1, cut_type=None, oven_minutes=None):
     """Adds a reference, or changes it if it already exists. Returns the saved row."""
     reference = str(reference or "").strip()
     if not reference:
@@ -149,21 +164,13 @@ def save_reference(reference, brand=None, front_colours=0, back_colours=0,
     if not machines_that_fit(front, back):
         raise ValueError(f"No printing machine can print {front} front and {back} back colours.")
 
-    length_text = "" if length_mm is None else str(length_mm).strip()
-    length = None
-    if length_text != "":
-        try:
-            length = float(length_text)
-        except ValueError:
-            raise ValueError("Length must be a number (in mm).")
-        if length <= 0:
-            raise ValueError("Length must be more than 0.")
+    length = _optional_number(length_mm, "Length (mm)")
+    oven = _optional_number(oven_minutes, "Oven time (minutes)")
+    ups_number = _whole_number(ups, "Ups") or 1
 
-    pieces = _whole_number(pieces_across, "Pieces across") or 1
-
-    cutting = str(cutting_machine or "").strip().upper() or None
-    if cutting is not None and cutting not in CUTTING_MACHINES:
-        raise ValueError(f"Cutting machine must be one of {', '.join(CUTTING_MACHINES)}.")
+    cut = str(cut_type or "").strip().lower() or None
+    if cut is not None and cut not in CUT_TYPES:
+        raise ValueError(f"Cut type must be one of {', '.join(CUT_TYPES)}.")
 
     brand = str(brand or "").strip() or None
 
@@ -171,18 +178,19 @@ def save_reference(reference, brand=None, front_colours=0, back_colours=0,
         row = conn.execute(
             """INSERT INTO pfl_references
                    (reference, brand, front_colours, back_colours, length_mm,
-                    pieces_across, cutting_machine, updated_at)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, now())
+                    ups, cut_type, oven_minutes, updated_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())
                ON CONFLICT (reference) DO UPDATE SET
                    brand = EXCLUDED.brand,
                    front_colours = EXCLUDED.front_colours,
                    back_colours = EXCLUDED.back_colours,
                    length_mm = EXCLUDED.length_mm,
-                   pieces_across = EXCLUDED.pieces_across,
-                   cutting_machine = EXCLUDED.cutting_machine,
+                   ups = EXCLUDED.ups,
+                   cut_type = EXCLUDED.cut_type,
+                   oven_minutes = EXCLUDED.oven_minutes,
                    updated_at = now()
                RETURNING *""",
-            (reference, brand, front, back, length, pieces, cutting)).fetchone()
+            (reference, brand, front, back, length, ups_number, cut, oven)).fetchone()
     return _clean(row)
 
 

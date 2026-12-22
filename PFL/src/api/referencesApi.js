@@ -35,7 +35,7 @@ export async function getMachines() {
   const data = await request("/api/machines")
   return {
     machines: data?.machines ?? [],
-    cuttingMachines: data?.cutting_machines ?? [],
+    cutTypes: data?.cut_types ?? [],
   }
 }
 

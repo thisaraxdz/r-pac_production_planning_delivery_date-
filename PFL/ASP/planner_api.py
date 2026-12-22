@@ -35,8 +35,8 @@ def health():
 
 @app.route("/api/machines")
 def machines():
-    return jsonify({"machines": reference_db.list_machines(),
-                    "cutting_machines": reference_db.CUTTING_MACHINES})
+        return jsonify({"machines": reference_db.list_machines(),
+                    "cut_types": reference_db.CUT_TYPES})
 
 
 @app.route("/api/references", methods=["GET", "POST", "DELETE", "OPTIONS"])
@@ -52,8 +52,8 @@ def references():
             return jsonify(reference_db.save_reference(
                 body.get("reference"), body.get("brand"),
                 body.get("front_colours"), body.get("back_colours"),
-                body.get("length_mm"), body.get("pieces_across"),
-                body.get("cutting_machine")))
+                body.get("length_mm"), body.get("ups"),
+                body.get("cut_type"), body.get("oven_minutes")))
         except ValueError as problem:
             return jsonify({"error": str(problem)}), 400
 

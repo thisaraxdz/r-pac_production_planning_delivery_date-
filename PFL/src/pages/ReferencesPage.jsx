@@ -6,14 +6,18 @@ import "./References.css"
 const PAGE_SIZES = [25, 50, 100]
 const CHANGE_HINT = "Run the planner again to use the change."
 
+// How each cut type is shown on the screen
+const CUT_LABELS = { hot: "Hot cut", cool: "Cool cut", sonic: "Sonic cut" }
+
 const EMPTY_FORM = {
   reference: "",
   brand: "",
   front_colours: "",
   back_colours: "",
   length_mm: "",
-  pieces_across: "1",
-  cutting_machine: "",
+  ups: "1",
+  cut_type: "",
+  oven_minutes: "",
 }
 
 // A saved row becomes the text boxes of the edit row
@@ -24,17 +28,10 @@ function formFromItem(item) {
     front_colours: String(item.front_colours ?? 0),
     back_colours: String(item.back_colours ?? 0),
     length_mm: item.length_mm === null || item.length_mm === undefined ? "" : String(item.length_mm),
-    pieces_across: String(item.pieces_across ?? 1),
-    cutting_machine: item.cutting_machine ?? "",
+    ups: String(item.ups ?? 1),
+    cut_type: item.cut_type ?? "",
+    oven_minutes: item.oven_minutes === null || item.oven_minutes === undefined ? "" : String(item.oven_minutes),
   }
-}
-
-// "2026-12-03T10:15:00" becomes "3 Dec 2026"
-function formatUpdated(text) {
-  if (!text) return ""
-  const date = new Date(text)
-  if (Number.isNaN(date.getTime())) return text
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
 }
 
 // The printing machines that can print this many front and back colours
@@ -67,13 +64,13 @@ function TrashIcon() {
   )
 }
 
-function CuttingSelect({ value, onChange, options, onKeyDown, label }) {
+function CutSelect({ value, onChange, options, onKeyDown, label }) {
   return (
     <select className="ref-input" value={value} onChange={(e) => onChange(e.target.value)}
       onKeyDown={onKeyDown} aria-label={label}>
       <option value="">Not chosen</option>
       {options.map((name) => (
-        <option key={name} value={name}>{name}</option>
+        <option key={name} value={name}>{CUT_LABELS[name] ?? name}</option>
       ))}
     </select>
   )
@@ -82,7 +79,7 @@ function CuttingSelect({ value, onChange, options, onKeyDown, label }) {
 function ReferencesPage() {
   const [all, setAll] = useState([])
   const [machines, setMachines] = useState([])
-  const [cuttingMachines, setCuttingMachines] = useState([])
+  const [cutTypes, setCutTypes] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [reloadCount, setReloadCount] = useState(0)
@@ -114,7 +111,7 @@ function ReferencesPage() {
         if (cancelled) return
         setAll(list)
         setMachines(machineInfo.machines)
-        setCuttingMachines(machineInfo.cuttingMachines)
+        setCutTypes(machineInfo.cutTypes)
         setLoadError("")
       } catch (problem) {
         if (!cancelled) setLoadError(problem.message)
@@ -151,7 +148,7 @@ function ReferencesPage() {
     () => [...new Set(all.map((item) => item.brand).filter(Boolean))].sort(),
     [all]
   )
-  const noCutting = all.filter((item) => !item.cutting_machine).length
+  const noCutType = all.filter((item) => !item.cut_type).length
 
   const filtered = useMemo(() => {
     const text = query.trim().toLowerCase()
@@ -288,7 +285,7 @@ function ReferencesPage() {
   return (
     <div className="page">
       <h1>References</h1>
-      <p className="subtitle">Each reference with its brand, colours, length and cutting machine</p>
+      <p className="subtitle">Each reference with its brand, colours, length, ups, cut type and oven time</p>
 
       <div className="summary-cards">
         <div className="card summary-card">
@@ -300,8 +297,8 @@ function ReferencesPage() {
           <span className="summary-value">{brands.length.toLocaleString()}</span>
         </div>
         <div className="card summary-card">
-          <span className="summary-label">No cutting machine yet</span>
-          <span className="summary-value">{noCutting.toLocaleString()}</span>
+          <span className="summary-label">No cut type yet</span>
+          <span className="summary-value">{noCutType.toLocaleString()}</span>
         </div>
       </div>
 
@@ -342,14 +339,19 @@ function ReferencesPage() {
               onChange={(e) => changeForm("length_mm", e.target.value)} />
           </label>
           <label className="ref-field ref-sm-field">
-            <span>Pieces across</span>
-            <input type="number" min="1" className="ref-input" value={form.pieces_across}
-              onChange={(e) => changeForm("pieces_across", e.target.value)} />
+            <span>Ups</span>
+            <input type="number" min="1" className="ref-input" value={form.ups}
+              onChange={(e) => changeForm("ups", e.target.value)} />
           </label>
           <label className="ref-field ref-sm-field">
-            <span>Cutting machine</span>
-            <CuttingSelect value={form.cutting_machine} options={cuttingMachines}
-              onChange={(value) => changeForm("cutting_machine", value)} label="Cutting machine" />
+            <span>Cut type</span>
+            <CutSelect value={form.cut_type} options={cutTypes}
+              onChange={(value) => changeForm("cut_type", value)} label="Cut type" />
+          </label>
+          <label className="ref-field ref-sm-field">
+            <span>Oven time (min)</span>
+            <input type="number" min="0" step="any" className="ref-input" value={form.oven_minutes}
+              onChange={(e) => changeForm("oven_minutes", e.target.value)} />
           </label>
           <button type="submit" className="btn-primary ref-add-button" disabled={adding}>
             {adding ? "Adding..." : "Add"}
@@ -420,6 +422,7 @@ function ReferencesPage() {
             <col className="ref-col-num" />
             <col className="ref-col-num" />
             <col className="ref-col-num" />
+            <col className="ref-col-fits" />
             <col className="ref-col-num" />
             <col className="ref-col-fits" />
             <col className="ref-col-actions" />
@@ -431,8 +434,9 @@ function ReferencesPage() {
               <th>Front</th>
               <th>Back</th>
               <th>Length</th>
-              <th>Across</th>
-              <th>Cutting</th>
+              <th>Ups</th>
+              <th>Cut type</th>
+              <th>Oven</th>
               <th>Can print on</th>
               <th><span className="visually-hidden">Actions</span></th>
             </tr>
@@ -440,7 +444,7 @@ function ReferencesPage() {
           <tbody>
             {pageRows.length === 0 && (
               <tr>
-                <td colSpan={9} className="empty-cell">
+                <td colSpan={10} className="empty-cell">
                   {loading
                     ? "Loading..."
                     : all.length === 0
@@ -475,14 +479,19 @@ function ReferencesPage() {
                       onKeyDown={handleEditKey} aria-label="Length in mm" />
                   </td>
                   <td>
-                    <input type="number" min="1" className="ref-input" value={editForm.pieces_across}
-                      onChange={(e) => changeEditForm("pieces_across", e.target.value)}
-                      onKeyDown={handleEditKey} aria-label="Pieces across" />
+                    <input type="number" min="1" className="ref-input" value={editForm.ups}
+                      onChange={(e) => changeEditForm("ups", e.target.value)}
+                      onKeyDown={handleEditKey} aria-label="Ups" />
                   </td>
                   <td>
-                    <CuttingSelect value={editForm.cutting_machine} options={cuttingMachines}
-                      onChange={(value) => changeEditForm("cutting_machine", value)}
-                      onKeyDown={handleEditKey} label="Cutting machine" />
+                    <CutSelect value={editForm.cut_type} options={cutTypes}
+                      onChange={(value) => changeEditForm("cut_type", value)}
+                      onKeyDown={handleEditKey} label="Cut type" />
+                  </td>
+                  <td>
+                    <input type="number" min="0" step="any" className="ref-input" value={editForm.oven_minutes}
+                      onChange={(e) => changeEditForm("oven_minutes", e.target.value)}
+                      onKeyDown={handleEditKey} aria-label="Oven time in minutes" />
                   </td>
                   <td />
                   <td className="ref-actions">
@@ -501,8 +510,9 @@ function ReferencesPage() {
                   <td>{item.front_colours}</td>
                   <td>{item.back_colours}</td>
                   <td>{item.length_mm ?? "—"}</td>
-                  <td>{item.pieces_across}</td>
-                  <td>{item.cutting_machine || "—"}</td>
+                  <td>{item.ups}</td>
+                  <td>{item.cut_type ? CUT_LABELS[item.cut_type] ?? item.cut_type : "—"}</td>
+                  <td>{item.oven_minutes ?? "—"}</td>
                   <td>{machinesThatFit(machines, item.front_colours, item.back_colours).join(", ") || "None"}</td>
                   <td className="ref-actions">
                     <button type="button" className="icon-button" aria-label={`Edit ${item.reference}`}

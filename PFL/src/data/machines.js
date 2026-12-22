@@ -20,7 +20,7 @@ export const outsourcePrinters = []
 
 // Finishing machines, grouped by the kind of work
 export const finishingMachines = {
-  cutting: ["C1", "C2", "C3", "C4", "C5", "C6"],
+  cutting: ["C1", "C2", "C3", "C4", "C5", "C6","C7","C8","C9"],
 }
 
 // The finishing machines as a list of groups, in the order they are shown on the board
